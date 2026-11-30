@@ -1,48 +1,65 @@
 # Smart Campus — Intelligent Student Journey
 
-A student-support platform for the Faculty of Computers and Information, Tanta University.
+Arabic-first student-support prototype for the Faculty of Computers and Information, Tanta University.
 
-## Current scope
-- React + TypeScript student interface.
-- FastAPI backend with version-aware student context.
-- Regulation-aware knowledge retrieval API boundary.
-- Student plan tracking API.
-- Clear distinction between verified source-backed answers and unverified information.
+## Stack
+- React + TypeScript + Vite frontend
+- FastAPI backend
+- Gemini LLM + Gemini embeddings
+- Supabase Postgres + pgvector for version-filtered RAG
 
-## Important safeguards
-- Supports both 2019 and 2023 regulations as separate knowledge collections.
-- Never silently mixes regulation versions. If the applicable version is unknown, the app asks the student to select it.
-- Answers must include source references before being presented as verified.
-- This prototype does not issue official university decisions or claim integration with university systems.
-- Do not upload real student personal data or confidential records.
+## Local setup
 
-## Repository layout
-```
-frontend/   React + TypeScript + Vite
-backend/    FastAPI application
-docs/       architecture and source-ingestion notes
-```
+### 1. Configure backend secrets
+Copy `backend/.env.example` to `backend/.env` and fill in:
+- `GEMINI_API_KEY`: create a key in [Google AI Studio](https://aistudio.google.com/apikey)
+- `SUPABASE_URL`: your Supabase project URL
+- `SUPABASE_SERVICE_ROLE_KEY`: backend-only service role key; never expose it in frontend code or commit it.
 
-## Run locally
+### 2. Create the vector database
+Open Supabase SQL Editor and run the complete script in `backend/sql/schema.sql`.
 
-### Backend
+### 3. Install and ingest official PDFs
 ```bash
 cd backend
 python -m venv .venv
 # Windows: .venv\\Scripts\\activate
 # macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
-uvicorn app.main:app --reload
+python scripts/ingest_regulations.py
 ```
 
-### Frontend
+The ingestion script downloads the two faculty-hosted PDF URLs configured in the script, extracts text page-by-page, embeds chunks, and stores page/source metadata. Inspect both PDFs and confirm their effective regulation versions before treating the data as authoritative. Scanned pages may need OCR; extraction quality must be reviewed.
+
+### 4. Run the API
+```bash
+uvicorn app.main:app --reload --port 8000
+```
+Health check: `http://localhost:8000/health`
+
+### 5. Run the frontend
 ```bash
 cd frontend
 npm install
 npm run dev
 ```
-
 Set `VITE_API_URL=http://localhost:8000` in `frontend/.env` if needed.
 
-## Regulation documents
-Place legally shareable official PDFs in the appropriate version-specific source folder before ingestion. Do not treat a document as authoritative until its origin, version, and effective date have been checked.
+## Vercel deployment
+Set these environment variables for the backend service in Vercel:
+- `GEMINI_API_KEY`
+- `GEMINI_MODEL` (default: `gemini-3.8-flash`)
+- `GEMINI_EMBEDDING_MODEL` (default: `gemini-embedding-001`)
+- `SUPABASE_URL`
+- `SUPABASE_SERVICE_ROLE_KEY`
+- `CORS_ORIGINS` (include the deployed frontend origin)
+
+Redeploy after changing environment variables. Run the ingestion script once from a trusted local machine after the Supabase schema is created; do not run ingestion on every Vercel request.
+
+## Important safeguards
+- 2019 and 2023 are stored and queried separately. The selected version is enforced in the database RPC.
+- The LLM receives retrieved passages only and must return whether the evidence supports its answer.
+- No matching passages means no academic answer is generated.
+- Source title, source URL, and PDF page are returned with each answer.
+- The prototype does not issue official university decisions or claim integration with university systems.
+- Do not upload real student personal data or confidential records.
