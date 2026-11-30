@@ -112,36 +112,49 @@ def vector_literal(values: list[float]) -> str:
 
 
 def retrieve_context(client, question: str, version: str) -> list[dict]:
+    """Hybrid retrieval: semantic similarity plus PostgreSQL full-text matching."""
     embedding = vector_literal(embed_text(client, question))
     sql = """
-        SELECT
-            source_title,
-            source_url,
-            page,
-            regulation_version,
-            content,
-            (1 - (embedding <=> %s::vector))::float AS similarity
-        FROM public.documents
-        WHERE regulation_version = %s
-          AND 1 - (embedding <=> %s::vector) >= %s
-        ORDER BY embedding <=> %s::vector
-        LIMIT %s
+        WITH query_data AS (
+            SELECT %s::vector AS query_embedding,
+                   plainto_tsquery('simple', %s) AS query_terms
+        ),
+        vector_hits AS (
+            SELECT d.source_title, d.source_url, d.page, d.regulation_version,
+                   d.content,
+                   (1 - (d.embedding <=> q.query_embedding))::float AS similarity,
+                   0.0::float AS lexical_score
+            FROM public.documents d CROSS JOIN query_data q
+            WHERE d.regulation_version = %s
+            ORDER BY d.embedding <=> q.query_embedding
+            LIMIT 24
+        ),
+        lexical_hits AS (
+            SELECT d.source_title, d.source_url, d.page, d.regulation_version,
+                   d.content, 0.0::float AS similarity,
+                   ts_rank(to_tsvector('simple', d.content), q.query_terms)::float AS lexical_score
+            FROM public.documents d CROSS JOIN query_data q
+            WHERE d.regulation_version = %s
+              AND numnode(q.query_terms) > 0
+              AND to_tsvector('simple', d.content) @@ q.query_terms
+            ORDER BY lexical_score DESC
+            LIMIT 24
+        ),
+        combined AS (
+            SELECT source_title, source_url, page, regulation_version, content,
+                   MAX(similarity) AS similarity, MAX(lexical_score) AS lexical_score
+            FROM (SELECT * FROM vector_hits UNION ALL SELECT * FROM lexical_hits) candidates
+            GROUP BY source_title, source_url, page, regulation_version, content
+        )
+        SELECT source_title, source_url, page, regulation_version, content,
+               similarity, lexical_score,
+               (similarity * 0.75 + LEAST(lexical_score, 1.0) * 0.25)::float AS retrieval_score
+        FROM combined ORDER BY retrieval_score DESC LIMIT %s
     """
     with get_db_connection() as connection:
         with connection.cursor() as cursor:
-            cursor.execute(
-                sql,
-                (
-                    embedding,
-                    version,
-                    embedding,
-                    SIMILARITY_THRESHOLD,
-                    embedding,
-                    max(1, min(RETRIEVAL_COUNT, 20)),
-                ),
-            )
+            cursor.execute(sql, (embedding, question, version, version, max(1, min(RETRIEVAL_COUNT, 12))))
             return cursor.fetchall()
-
 
 @app.get("/health")
 def health():
@@ -187,7 +200,7 @@ def ask_assistant(payload: AskRequest):
     try:
         logger.info("RAG request started; regulation_version=%s", payload.regulation_version)
         passages = retrieve_context(client, payload.question, payload.regulation_version)
-        logger.info("RAG retrieval completed; passage_count=%s", len(passages))
+        logger.info("RAG retrieval completed; passage_count=%s; top_scores=%s", len(passages), [round(item.get("retrieval_score", 0.0), 3) for item in passages[:5]])
         if not passages:
             return AskResponse(
                 answer=f"لم أعثر على نص مناسب في مستندات لائحة {payload.regulation_version} المفهرسة. لا أستطيع تأكيد الإجابة؛ راجع شؤون الطلاب أو المصدر الرسمي للكلية.",
