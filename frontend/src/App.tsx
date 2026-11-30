@@ -26,7 +26,10 @@ export default function App() {
       if (!response.ok) throw new Error("حصلت مشكلة في الاتصال بالمساعد. جرّب تاني بعد شوية.");
       const data: Reply = await response.json();
       setReply(data);
-      setHistory(previous => [...previous, { role: "user", content: value }, { role: "assistant", content: data.answer }].slice(-20));
+      setHistory(previous => {
+        const updated: Turn[] = [...previous, { role: "user", content: value }, { role: "assistant", content: data.answer }];
+        return updated.slice(-20);
+      });
     } catch (e) {
       if (e instanceof DOMException && e.name === "AbortError") {
         setError("استغرق المساعد وقتًا أطول من المعتاد ولم يصل رد خلال 45 ثانية. جرّب مرة أخرى، وإذا تكررت المشكلة راجع سجلات Vercel.");
