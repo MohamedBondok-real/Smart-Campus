@@ -2,10 +2,11 @@ import json
 import os
 from typing import Literal
 
-import requests
+import psycopg
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
+from psycopg.rows import dict_row
 
 try:
     from dotenv import load_dotenv
@@ -25,7 +26,7 @@ VECTOR_DIMENSIONS = 768
 RETRIEVAL_COUNT = int(os.getenv("RAG_MATCH_COUNT", "7"))
 SIMILARITY_THRESHOLD = float(os.getenv("RAG_SIMILARITY_THRESHOLD", "0.35"))
 
-app = FastAPI(title="Smart Campus API", version="0.2.0")
+app = FastAPI(title="Smart Campus API", version="0.3.0")
 
 origins = [
     origin.strip()
@@ -40,9 +41,11 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
 class AskRequest(BaseModel):
     question: str = Field(min_length=3, max_length=2000)
     regulation_version: RegulationVersion
+
 
 class Source(BaseModel):
     title: str
@@ -50,10 +53,28 @@ class Source(BaseModel):
     regulation_version: RegulationVersion
     url: str | None = None
 
+
 class AskResponse(BaseModel):
     answer: str
     verified: bool
     sources: list[Source]
+
+
+def get_database_url() -> str | None:
+    return os.getenv("DATABASE_URL") or None
+
+
+def get_db_connection():
+    database_url = get_database_url()
+    if not database_url:
+        raise RuntimeError("DATABASE_URL is not configured")
+    return psycopg.connect(
+        database_url,
+        connect_timeout=8,
+        sslmode=os.getenv("DB_SSLMODE", "require"),
+        row_factory=dict_row,
+    )
+
 
 def get_gemini_client():
     api_key = os.getenv("GEMINI_API_KEY")
@@ -61,12 +82,6 @@ def get_gemini_client():
         return None
     return genai.Client(api_key=api_key)
 
-def supabase_config():
-    url = os.getenv("SUPABASE_URL", "").rstrip("/")
-    key = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "")
-    if not url or not key:
-        return None
-    return url, key
 
 def embed_text(client, text: str) -> list[float]:
     result = client.models.embed_content(
@@ -76,53 +91,78 @@ def embed_text(client, text: str) -> list[float]:
     )
     return result.embeddings[0].values
 
+
+def vector_literal(values: list[float]) -> str:
+    return "[" + ",".join(str(float(value)) for value in values) + "]"
+
+
 def retrieve_context(client, question: str, version: str) -> list[dict]:
-    config = supabase_config()
-    if not config:
-        return []
-    url, key = config
-    embedding = embed_text(client, question)
-    response = requests.post(
-        f"{url}/rest/v1/rpc/match_documents",
-        headers={
-            "apikey": key,
-            "Authorization": f"Bearer {key}",
-            "Content-Type": "application/json",
-        },
-        json={
-            "query_embedding": embedding,
-            "filter_regulation_version": version,
-            "match_threshold": SIMILARITY_THRESHOLD,
-            "match_count": RETRIEVAL_COUNT,
-        },
-        timeout=20,
-    )
-    response.raise_for_status()
-    return response.json()
+    embedding = vector_literal(embed_text(client, question))
+    sql = """
+        SELECT
+            source_title,
+            source_url,
+            page,
+            regulation_version,
+            content,
+            (1 - (embedding <=> %s::vector))::float AS similarity
+        FROM public.documents
+        WHERE regulation_version = %s
+          AND 1 - (embedding <=> %s::vector) >= %s
+        ORDER BY embedding <=> %s::vector
+        LIMIT %s
+    """
+    with get_db_connection() as connection:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                sql,
+                (
+                    embedding,
+                    version,
+                    embedding,
+                    SIMILARITY_THRESHOLD,
+                    embedding,
+                    max(1, min(RETRIEVAL_COUNT, 20)),
+                ),
+            )
+            return cursor.fetchall()
+
 
 @app.get("/health")
 def health():
-    configured = bool(get_gemini_client() and supabase_config())
+    database_configured = bool(get_database_url())
+    database_connected = False
+    if database_configured:
+        try:
+            with get_db_connection() as connection:
+                with connection.cursor() as cursor:
+                    cursor.execute("SELECT 1")
+                    database_connected = cursor.fetchone() is not None
+        except Exception:
+            database_connected = False
+    llm_configured = bool(os.getenv("GEMINI_API_KEY") and genai is not None)
     return {
-        "status": "ok",
+        "status": "ok" if database_connected else "degraded",
         "service": "smart-campus-api",
-        "llm_configured": bool(os.getenv("GEMINI_API_KEY")),
-        "knowledge_base_configured": bool(supabase_config()),
-        "ready_for_rag": configured,
+        "llm_configured": llm_configured,
+        "database_configured": database_configured,
+        "database_connected": database_connected,
+        "ready_for_rag": llm_configured and database_connected,
     }
+
 
 @app.post("/api/assistant/ask", response_model=AskResponse)
 def ask_assistant(payload: AskRequest):
     client = get_gemini_client()
     if client is None:
         return AskResponse(
-            answer="مفتاح Gemini غير مضبوط في إعدادات الخادم بعد. أضف GEMINI_API_KEY ثم أعد تشغيل الخدمة.",
+            answer="مفتاح Gemini غير مضبوط في إعدادات الخادم. أضف GEMINI_API_KEY ثم أعد تشغيل الخدمة.",
             verified=False,
             sources=[],
         )
-    if not supabase_config():
+    if not get_database_url():
         return AskResponse(
-            answer="تم ربط نموذج الذكاء الاصطناعي، لكن قاعدة المعرفة لم تُضبط بعد. يلزم إعداد Supabase وفهرسة ملفات اللائحة قبل تقديم إجابات أكاديمية موثقة.",
+            answer="قاعدة PostgreSQL غير مضبوطة بعد. أضف DATABASE_URL إلى إعدادات الخادم.",
             verified=False,
             sources=[],
         )
@@ -147,7 +187,7 @@ def ask_assistant(payload: AskRequest):
 اللائحة المختارة حصريًا: {payload.regulation_version}
 سؤال الطالب: {payload.question}
 
-النصوص المسترجعة من المستندات الرسمية:
+النصوص المسترجعة من المستندات:
 {evidence}
 
 قواعد إلزامية:
@@ -168,7 +208,12 @@ def ask_assistant(payload: AskRequest):
         supported = result.get("supported") is True
         sources_by_key = {}
         for item in passages:
-            key = (item["source_title"], item["page"], item["regulation_version"], item.get("source_url"))
+            key = (
+                item["source_title"],
+                item["page"],
+                item["regulation_version"],
+                item.get("source_url"),
+            )
             sources_by_key[key] = Source(
                 title=item["source_title"],
                 page=item["page"],
@@ -180,15 +225,15 @@ def ask_assistant(payload: AskRequest):
             verified=supported,
             sources=list(sources_by_key.values()),
         )
-    except (requests.RequestException, ValueError, KeyError, TypeError):
+    except (psycopg.Error, ValueError, KeyError, TypeError):
         return AskResponse(
-            answer="حصلت مشكلة أثناء البحث في المصادر أو معالجة الإجابة. جرّب مرة أخرى لاحقًا.",
+            answer="حصلت مشكلة أثناء البحث في قاعدة البيانات أو معالجة الإجابة. راجع إعدادات PostgreSQL وحاول مرة أخرى.",
             verified=False,
             sources=[],
         )
     except Exception:
         return AskResponse(
-            answer="تعذر الاتصال بخدمة الذكاء الاصطناعي حاليًا. حاول مرة أخرى بعد قليل.",
+            answer="تعذر الاتصال بخدمة الذكاء الاصطناعي حاليًا. راجع سجلات الخادم وحاول مرة أخرى.",
             verified=False,
             sources=[],
         )
