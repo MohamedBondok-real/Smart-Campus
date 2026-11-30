@@ -47,7 +47,7 @@ export default function App() {
         <div className="hero-copy">
           <div className="eyebrow"><span className="eyebrow-icon"><Sparkles size={14}/></span> مستقبلك الجامعي، أوضح وأسهل</div>
           <h1>كل اللي يخص<br/><span className="gradient-text">رحلتك الجامعية</span><br/>في مكان واحد.</h1>
-          <p className="hero-description">اسأل، افهم، وخد خطوتك الجاية بثقة. مساعدك الذكي بيساعدك توصل للمعلومة والإجراء المناسب حسب لائحتك الدراسية.</p>
+          <p className="hero-description">اسأل عن البرمجة والذكاء الاصطناعي والمواد الدراسية، أو عن لوائح وإجراءات الكلية. المساعد بيوضح لك إذا كانت المعلومة مستندة لمصدر رسمي أو شرحًا عامًا.</p>
           <div className="hero-points"><span><Check size={15}/> إجابات مرتبطة بمصادر</span><span><Check size={15}/> اختيار لائحتك بدقة</span><span><Check size={15}/> تجربة بسيطة وسريعة</span></div>
         </div>
         <div className="hero-visual" aria-hidden="true"><div className="orbit orbit-a"/><div className="orbit orbit-b"/><div className="visual-glow"/><div className="visual-core"><GraduationCap size={66}/><span className="core-spark spark-a">✦</span><span className="core-spark spark-b">✧</span></div><div className="float-card float-card-top"><span className="float-icon purple"><Zap size={17}/></span><span><b>خطوتك الجاية</b><small>أصبحت أوضح</small></span><CheckCircle2 className="float-check" size={18}/></div><div className="float-card float-card-bottom"><span className="float-icon mint"><ShieldCheck size={17}/></span><span><b>معلومة موثوقة</b><small>حسب لائحتك الدراسية</small></span></div><div className="visual-caption">SMART STUDENT JOURNEY <span>✦</span></div></div>
@@ -72,9 +72,9 @@ export default function App() {
               <div className="composer"><textarea value={question} onChange={e=>setQuestion(e.target.value)} onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();ask();}}} placeholder="اسأل عن أي موضوع: برمجة، ذكاء اصطناعي، رياضيات، أو إجراءات الكلية..." rows={2} aria-label="اكتب سؤالك"/><div className="composer-footer"><span><MessageCircle size={14}/> Enter للإرسال · Shift + Enter لسطر جديد</span><button className="send-button" onClick={()=>ask()} disabled={loading||!question.trim()}>{loading?<span className="loader"/>:<>اسأل المساعد <ArrowLeft size={17}/></>}</button></div></div>
               {error&&<div className="error-message"><CircleHelp size={17}/>{error}</div>}
               {loading&&<div className="loading-message"><span className="loader dark-loader"/><span>بنراجع سؤالك...</span></div>}
-              {reply&&<div className="reply-card"><div className={reply.verified?"reply-status verified":"reply-status unverified"}>{reply.verified?<CheckCircle2 size={17}/>:<Clock3 size={17}/>} {reply.verified?"إجابة موثقة":"الإجابة غير متحققة"}</div><p>{reply.answer}</p>{reply.sources?.length>0&&<div className="sources-list">{reply.sources.map((s,i)=><div className="source-item" key={i}><BookOpen size={15}/><span>{s.title}{s.page?` · صفحة ${s.page}`:""} · لائحة {s.regulation_version}</span></div>)}</div>}</div>}
+              {reply&&<div className="reply-card"><div className={reply.verified?"reply-status verified":"reply-status unverified"}>{reply.verified?<CheckCircle2 size={17}/>:<Clock3 size={17}/>} {reply.verified?"إجابة موثقة":"إجابة عامة أو غير مثبتة باللائحة"}</div><p>{reply.answer}</p>{reply.sources?.length>0&&<div className="sources-list">{reply.sources.map((s,i)=><div className="source-item" key={i}><BookOpen size={15}/><span>{s.title}{s.page?` · صفحة ${s.page}`:""} · لائحة {s.regulation_version}</span></div>)}</div>}</div>}
             </div>
-            <div className="chat-disclaimer"><ShieldCheck size={14}/> المعلومات الإرشادية لا تُعد قرارًا رسميًا من الكلية.</div>
+            <div className="chat-disclaimer"><ShieldCheck size={14}/> إجابات اللوائح تُرفق بمصادرها، أما الشروحات العامة فلا تُعد قرارات رسمية من الكلية.</div>
           </div>
         </div>
       </section>
