@@ -38,8 +38,8 @@ def split_text(text: str):
     """Create page-local chunks while preserving line and table structure."""
     import re
     normalized_lines = []
-    for raw_line in text.replace("\\r", "\\n").splitlines():
-        line = re.sub(r"[ \\t]+", " ", raw_line).strip()
+    for raw_line in text.replace("\r", "\n").splitlines():
+        line = re.sub(r"[ \t]+", " ", raw_line).strip()
         if line:
             normalized_lines.append(line)
         elif normalized_lines and normalized_lines[-1] != "":
@@ -55,7 +55,7 @@ def split_text(text: str):
     for line in normalized_lines:
         line_length = len(line) + 1
         if current_lines and current_length + line_length > CHUNK_SIZE:
-            chunk = "\\n".join(current_lines).strip()
+            chunk = "\n".join(current_lines).strip()
             if chunk:
                 chunks.append(chunk)
             # Keep a short overlap, but never flatten line boundaries.
