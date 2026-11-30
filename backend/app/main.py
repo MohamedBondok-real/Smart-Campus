@@ -27,7 +27,7 @@ except ImportError:
 RegulationVersion = Literal["2019", "2023", "official"]
 EMBEDDING_MODEL = os.getenv("GEMINI_EMBEDDING_MODEL", "gemini-embedding-001")
 GENERATION_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
-FALLBACK_GENERATION_MODEL = os.getenv("GEMINI_FALLBACK_MODEL", "gemini-3.8-flash")
+FALLBACK_GENERATION_MODEL = os.getenv("GEMINI_FALLBACK_MODEL", "gemini-3.5-flash-lite")
 GEMINI_HTTP_TIMEOUT_MS = int(os.getenv("GEMINI_HTTP_TIMEOUT_MS", "12000"))
 VECTOR_DIMENSIONS = 768
 RETRIEVAL_COUNT = int(os.getenv("RAG_MATCH_COUNT", "5"))
@@ -258,13 +258,16 @@ def ask_assistant(payload: AskRequest):
                 contents=prompt,
                 config=generation_config,
             )
-        except genai_errors.APIError as error:
-            if error.code not in (408, 429, 500, 502, 503, 504) or FALLBACK_GENERATION_MODEL == GENERATION_MODEL:
+        except Exception as error:
+            if FALLBACK_GENERATION_MODEL == GENERATION_MODEL:
+                logger.exception("Primary Gemini model failed and fallback is configured to the same model: %s", GENERATION_MODEL)
                 raise
+            status_code = getattr(error, "code", None)
             logger.warning(
-                "Primary Gemini model failed (HTTP %s); trying fallback model=%s",
-                error.code,
+                "Primary Gemini model failed (status=%s); trying fallback model=%s",
+                status_code,
                 FALLBACK_GENERATION_MODEL,
+                exc_info=True,
             )
             try:
                 response = client.models.generate_content(
