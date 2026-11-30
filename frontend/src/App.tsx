@@ -18,7 +18,7 @@ export default function App() {
 
   async function ask(value = question) {
     if (!value.trim()) return;
-    setQuestion(value); setLoading(true); setError(""); setReply(null); setFeedback("");
+    setLoading(true); setError(""); setReply(null); setFeedback("");
     const controller = new AbortController();
     const timeoutId = window.setTimeout(() => controller.abort(), 45000);
     try {
@@ -26,6 +26,7 @@ export default function App() {
       if (!response.ok) throw new Error("حصلت مشكلة في الاتصال بالمساعد. جرّب تاني بعد شوية.");
       const data: Reply = await response.json();
       setReply(data);
+      setQuestion("");
       setHistory(previous => {
         const updated: Turn[] = [...previous, { role: "user", content: value }, { role: "assistant", content: data.answer }];
         return updated.slice(-20);
