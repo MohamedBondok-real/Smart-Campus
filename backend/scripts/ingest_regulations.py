@@ -5,6 +5,7 @@ Review source PDFs and confirm their effective regulation versions before indexi
 """
 import hashlib
 import os
+from html.parser import HTMLParser
 import time
 from pathlib import Path
 
@@ -26,6 +27,12 @@ SOURCES = [
         "version": "2023",
         "title": "اللائحة الداخلية – إصدار 2023 (ملف الكلية bylaw-2024.pdf)",
         "url": "https://ci.tanta.edu.eg/files/bylaw-2024.pdf",
+    },
+    {
+        "version": "official",
+        "title": "الموقع الرسمي لكلية الحاسبات والمعلومات – متطلبات التقديم للطلاب الجدد",
+        "url": "https://ci.tanta.edu.eg/stu-coord.aspx",
+        "kind": "html",
     },
 ]
 DIMENSIONS = 768
@@ -75,6 +82,30 @@ def split_text(text: str):
         chunks.append(final_chunk)
     return chunks
 
+class VisibleTextParser(HTMLParser):
+    """Extract visible text from an official faculty HTML page."""
+    def __init__(self):
+        super().__init__()
+        self.parts = []
+        self.hidden = 0
+
+    def handle_starttag(self, tag, attrs):
+        if tag in ("script", "style", "noscript"):
+            self.hidden += 1
+        elif tag in ("p", "br", "li", "tr", "h1", "h2", "h3"):
+            self.parts.append("\\n")
+
+    def handle_endtag(self, tag):
+        if tag in ("script", "style", "noscript") and self.hidden:
+            self.hidden -= 1
+        elif tag in ("p", "li", "tr", "h1", "h2", "h3"):
+            self.parts.append("\\n")
+
+    def handle_data(self, data):
+        if not self.hidden and data.strip():
+            self.parts.append(data.strip())
+
+
 def vector_literal(values):
     return "[" + ",".join(str(float(value)) for value in values) + "]"
 
@@ -119,31 +150,37 @@ def main():
                 raise SystemExit("pgvector is not enabled. Run backend/sql/schema.sql in Neon SQL Editor first.")
 
         for source in SOURCES:
-            print(f"Downloading {source['version']} regulation...")
+            print(f"Downloading/indexing {source['version']} source...")
             response = requests.get(source["url"], timeout=60)
             response.raise_for_status()
-            if not response.content.startswith(b"%PDF"):
-                raise RuntimeError(f"URL did not return a PDF: {source['url']}")
-            pdf_path = temp_dir / f"regulation-{source['version']}.pdf"
-            pdf_path.write_bytes(response.content)
-
-            pdf = fitz.open(pdf_path)
             records = []
-            for page_index, page in enumerate(pdf):
-                page_text = page.get_text("text", sort=True)
-                for chunk_index, chunk in enumerate(split_text(page_text)):
-                    stable_id = hashlib.sha256(
-                        f"{source['version']}|{source['url']}|{page_index + 1}|{chunk_index}|{chunk}".encode("utf-8")
-                    ).hexdigest()
-                    records.append({
-                        "id": stable_id,
-                        "regulation_version": source["version"],
-                        "source_title": source["title"],
-                        "source_url": source["url"],
-                        "page": page_index + 1,
-                        "content": chunk,
-                    })
-            pdf.close()
+            if source.get("kind") == "html":
+                parser = VisibleTextParser()
+                parser.feed(response.text)
+                page_chunks = [(1, index, chunk) for index, chunk in enumerate(split_text(" ".join(parser.parts)))]
+            else:
+                if not response.content.startswith(b"%PDF"):
+                    raise RuntimeError(f"URL did not return a PDF: {source['url']}")
+                pdf_path = temp_dir / f"regulation-{source['version']}.pdf"
+                pdf_path.write_bytes(response.content)
+                pdf = fitz.open(pdf_path)
+                page_chunks = []
+                for page_index, page in enumerate(pdf):
+                    page_chunks.extend((page_index + 1, index, chunk) for index, chunk in enumerate(split_text(page.get_text("text", sort=True))))
+                pdf.close()
+
+            for page_number, chunk_index, chunk in page_chunks:
+                stable_id = hashlib.sha256(
+                    f"{source['version']}|{source['url']}|{page_number}|{chunk_index}|{chunk}".encode("utf-8")
+                ).hexdigest()
+                records.append({
+                    "id": stable_id,
+                    "regulation_version": source["version"],
+                    "source_title": source["title"],
+                    "source_url": source["url"],
+                    "page": page_number,
+                    "content": chunk,
+                })
             if not records:
                 print(f"WARNING: no selectable text found in {source['version']} PDF. OCR/review is required.")
                 continue
