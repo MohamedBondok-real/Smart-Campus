@@ -6,7 +6,7 @@ CREATE EXTENSION IF NOT EXISTS vector;
 CREATE TABLE IF NOT EXISTS public.documents (
     id text PRIMARY KEY,
     regulation_version text NOT NULL
-        CHECK (regulation_version IN ('2019', '2023')),
+        CHECK (regulation_version IN ('2019', '2023', 'official')),
     source_title text NOT NULL,
     source_url text NOT NULL,
     page integer NOT NULL CHECK (page > 0),
