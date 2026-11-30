@@ -117,7 +117,7 @@ def retrieve_context(client, question: str, version: str) -> list[dict]:
     sql = """
         WITH query_data AS (
             SELECT %s::vector AS query_embedding,
-                   plainto_tsquery('simple', %s) AS query_terms
+                   websearch_to_tsquery('simple', regexp_replace(%s, '\\s+', ' OR ', 'g')) AS query_terms
         ),
         vector_hits AS (
             SELECT d.source_title, d.source_url, d.page, d.regulation_version,
