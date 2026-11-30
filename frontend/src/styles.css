@@ -26,3 +26,14 @@
 .brand-copy small{color:#b1c8d0}
 .gradient-text{background-image:linear-gradient(95deg,#7ad7d2 5%,#e5c16b 60%,#fff0c2 100%)}
 .send-button{background:linear-gradient(110deg,#e5c16b,#72cfc8);color:#082431}
+
+
+/* Conversation history and answer feedback */
+.conversation-history{display:grid;gap:9px;margin:16px 0}
+.history-user,.history-assistant{padding:10px 13px;border-radius:11px;border:1px solid #ffffff14;background:#0d1427}
+.history-user{border-right:3px solid #72cfc8}
+.history-assistant{border-right:3px solid #e5c16b;background:#123b4c}
+.history-user b,.history-assistant b{font-size:9px;color:#e5c16b}
+.history-user p,.history-assistant p{white-space:pre-wrap;font-size:10px;line-height:1.8;color:#d0dfe4;margin:4px 0 0}
+.feedback-actions{display:flex;gap:7px;margin-top:12px}
+.feedback-note{display:block;color:#8fd9c9;font-size:9px;margin-top:7px}
