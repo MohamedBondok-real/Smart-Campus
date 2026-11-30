@@ -206,17 +206,16 @@ def ask_assistant(payload: AskRequest):
             verified=False,
             sources=[],
         )
-    if not get_database_url():
-        return AskResponse(
-            answer="قاعدة PostgreSQL غير مضبوطة بعد. أضف DATABASE_URL إلى إعدادات الخادم.",
-            verified=False,
-            sources=[],
-        )
-
     try:
         official_question = is_official_question(payload.question)
         passages = []
         if official_question:
+            if not get_database_url():
+                return AskResponse(
+                    answer="قاعدة بيانات معلومات الكلية غير متاحة حاليًا. يمكنك طرح سؤال دراسي أو عام، أما الإجراءات الرسمية فتحقق منها لدى شؤون الطلاب.",
+                    verified=False,
+                    sources=[],
+                )
             logger.info("Administrative question detected; running RAG; regulation_version=%s", payload.regulation_version)
             passages = retrieve_context(client, payload.question, payload.regulation_version)
             logger.info("RAG retrieval completed; passage_count=%s; top_scores=%s", len(passages), [round(item.get("retrieval_score", 0.0), 3) for item in passages[:5]])
