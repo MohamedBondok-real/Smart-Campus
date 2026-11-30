@@ -70,7 +70,7 @@ def split_text(text: str):
             current_length = overlap_length
         current_lines.append(line)
         current_length += line_length
-    final_chunk = "\\n".join(current_lines).strip()
+    final_chunk = "\n".join(current_lines).strip()
     if final_chunk:
         chunks.append(final_chunk)
     return chunks
