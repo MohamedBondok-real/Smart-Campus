@@ -28,7 +28,7 @@ RegulationVersion = Literal["2019", "2023"]
 EMBEDDING_MODEL = os.getenv("GEMINI_EMBEDDING_MODEL", "gemini-embedding-001")
 GENERATION_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
 FALLBACK_GENERATION_MODEL = os.getenv("GEMINI_FALLBACK_MODEL", "gemini-3.5-flash-lite")
-GEMINI_HTTP_TIMEOUT_MS = int(os.getenv("GEMINI_HTTP_TIMEOUT_MS", "15000"))
+GEMINI_HTTP_TIMEOUT_MS = int(os.getenv("GEMINI_HTTP_TIMEOUT_MS", "45000"))
 VECTOR_DIMENSIONS = 768
 RETRIEVAL_COUNT = int(os.getenv("RAG_MATCH_COUNT", "7"))
 SIMILARITY_THRESHOLD = float(os.getenv("RAG_SIMILARITY_THRESHOLD", "0.35"))
@@ -219,26 +219,35 @@ def ask_assistant(payload: AskRequest):
 اجعل supported=true فقط إذا كانت الإجابة مدعومة مباشرة بالنصوص المسترجعة.
 """
         logger.info("Calling Gemini generation model=%s", GENERATION_MODEL)
-        generation_config = {"response_mime_type": "application/json"}
+        generation_config = genai_types.GenerateContentConfig(
+            response_mime_type="application/json",
+            max_output_tokens=1024,
+            thinking_config=genai_types.ThinkingConfig(thinking_level="low"),
+        )
         try:
+            logger.info("Gemini primary generation started; model=%s", GENERATION_MODEL)
             response = client.models.generate_content(
                 model=GENERATION_MODEL,
                 contents=prompt,
                 config=generation_config,
             )
         except genai_errors.APIError as error:
-            if error.code not in (429, 503) or FALLBACK_GENERATION_MODEL == GENERATION_MODEL:
+            if error.code not in (408, 429, 500, 502, 503, 504) or FALLBACK_GENERATION_MODEL == GENERATION_MODEL:
                 raise
             logger.warning(
-                "Primary Gemini model unavailable (HTTP %s); retrying once with fallback model=%s",
+                "Primary Gemini model failed (HTTP %s); trying fallback model=%s",
                 error.code,
                 FALLBACK_GENERATION_MODEL,
             )
-            response = client.models.generate_content(
-                model=FALLBACK_GENERATION_MODEL,
-                contents=prompt,
-                config=generation_config,
-            )
+            try:
+                response = client.models.generate_content(
+                    model=FALLBACK_GENERATION_MODEL,
+                    contents=prompt,
+                    config=generation_config,
+                )
+            except Exception:
+                logger.exception("Gemini fallback generation failed; fallback_model=%s", FALLBACK_GENERATION_MODEL)
+                raise
         result = json.loads(response.text or "{}")
         logger.info("Gemini response parsed successfully")
         supported = result.get("supported") is True
