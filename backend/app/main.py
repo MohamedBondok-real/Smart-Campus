@@ -149,11 +149,13 @@ def retrieve_context(client, question: str, version: str) -> list[dict]:
         SELECT source_title, source_url, page, regulation_version, content,
                similarity, lexical_score,
                (similarity * 0.75 + LEAST(lexical_score, 1.0) * 0.25)::float AS retrieval_score
-        FROM combined ORDER BY retrieval_score DESC LIMIT %s
+        FROM combined
+        WHERE similarity >= %s OR lexical_score > 0
+        ORDER BY retrieval_score DESC LIMIT %s
     """
     with get_db_connection() as connection:
         with connection.cursor() as cursor:
-            cursor.execute(sql, (embedding, question, version, version, max(1, min(RETRIEVAL_COUNT, 12))))
+            cursor.execute(sql, (embedding, question, version, version, SIMILARITY_THRESHOLD, max(1, min(RETRIEVAL_COUNT, 12))))
             return cursor.fetchall()
 
 @app.get("/health")
