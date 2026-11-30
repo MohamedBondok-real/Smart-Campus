@@ -51,9 +51,15 @@ app.add_middleware(
 )
 
 
+class ChatTurn(BaseModel):
+    role: Literal['user', 'assistant']
+    content: str = Field(min_length=1, max_length=4000)
+
+
 class AskRequest(BaseModel):
     question: str = Field(min_length=3, max_length=2000)
     regulation_version: RegulationVersion
+    conversation_history: list[ChatTurn] = Field(default_factory=list, max_length=12)
 
 
 class Source(BaseModel):
@@ -225,12 +231,13 @@ def ask_assistant(payload: AskRequest):
             f"[المصدر {i + 1}] {item['source_title']}، صفحة {item['page']}\n{item['content']}"
             for i, item in enumerate(passages)
         )
+        history_text = "\\n".join(f"{turn.role}: {turn.content}" for turn in payload.conversation_history[-10:])
         prompt = f"""
 أنت مساعد ذكي متعدد الاستخدامات لطلاب كلية الحاسبات والمعلومات بجامعة طنطا.
 أجب بالعربية الواضحة وبأسلوب ودود، وافهم السؤال باللهجة المصرية أو العربية الفصحى.
 
 اللائحة المختارة للأسئلة التنظيمية: {payload.regulation_version}. تظهر أيضًا المصادر الرسمية العامة المصنفة official.
-سؤال الطالب: {payload.question}
+سياق المحادثة السابق:\n{history_text}\n\nسؤال الطالب الحالي: {payload.question}
 
 مقاطع اللائحة المسترجعة (قد تكون غير مرتبطة بالسؤال):
 {evidence}
