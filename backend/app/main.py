@@ -17,12 +17,18 @@ except ImportError:
 
 try:
     from google import genai
+    from google.genai import errors as genai_errors
+    from google.genai import types as genai_types
 except ImportError:
     genai = None
+    genai_errors = None
+    genai_types = None
 
 RegulationVersion = Literal["2019", "2023"]
 EMBEDDING_MODEL = os.getenv("GEMINI_EMBEDDING_MODEL", "gemini-embedding-001")
 GENERATION_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
+FALLBACK_GENERATION_MODEL = os.getenv("GEMINI_FALLBACK_MODEL", "gemini-3.5-flash-lite")
+GEMINI_HTTP_TIMEOUT_MS = int(os.getenv("GEMINI_HTTP_TIMEOUT_MS", "15000"))
 VECTOR_DIMENSIONS = 768
 RETRIEVAL_COUNT = int(os.getenv("RAG_MATCH_COUNT", "7"))
 SIMILARITY_THRESHOLD = float(os.getenv("RAG_SIMILARITY_THRESHOLD", "0.35"))
@@ -83,7 +89,13 @@ def get_gemini_client():
     api_key = os.getenv("GEMINI_API_KEY")
     if not api_key or genai is None:
         return None
-    return genai.Client(api_key=api_key)
+    return genai.Client(
+        api_key=api_key,
+        http_options=genai_types.HttpOptions(
+            timeout=GEMINI_HTTP_TIMEOUT_MS,
+            retry_options=genai_types.HttpRetryOptions(attempts=1),
+        ),
+    )
 
 
 def embed_text(client, text: str) -> list[float]:
@@ -207,11 +219,26 @@ def ask_assistant(payload: AskRequest):
 اجعل supported=true فقط إذا كانت الإجابة مدعومة مباشرة بالنصوص المسترجعة.
 """
         logger.info("Calling Gemini generation model=%s", GENERATION_MODEL)
-        response = client.models.generate_content(
-            model=GENERATION_MODEL,
-            contents=prompt,
-            config={"response_mime_type": "application/json"},
-        )
+        generation_config = {"response_mime_type": "application/json"}
+        try:
+            response = client.models.generate_content(
+                model=GENERATION_MODEL,
+                contents=prompt,
+                config=generation_config,
+            )
+        except genai_errors.APIError as error:
+            if error.code not in (429, 503) or FALLBACK_GENERATION_MODEL == GENERATION_MODEL:
+                raise
+            logger.warning(
+                "Primary Gemini model unavailable (HTTP %s); retrying once with fallback model=%s",
+                error.code,
+                FALLBACK_GENERATION_MODEL,
+            )
+            response = client.models.generate_content(
+                model=FALLBACK_GENERATION_MODEL,
+                contents=prompt,
+                config=generation_config,
+            )
         result = json.loads(response.text or "{}")
         logger.info("Gemini response parsed successfully")
         supported = result.get("supported") is True
