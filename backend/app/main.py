@@ -178,6 +178,16 @@ def retrieve_context(client, question: str, version: str) -> list[dict]:
             cursor.execute(sql, (embedding, question, version, version, SIMILARITY_THRESHOLD, max(1, min(RETRIEVAL_COUNT, 12))))
             return cursor.fetchall()
 
+class FeedbackRequest(BaseModel):
+    rating: Literal["helpful", "not_helpful"]
+
+
+@app.post("/api/assistant/feedback")
+def submit_feedback(payload: FeedbackRequest):
+    logger.info("Answer feedback received; rating=%s", payload.rating)
+    return {"ok": True, "message": "شكرًا لتقييمك"}
+
+
 @app.get("/health")
 def health():
     database_configured = bool(get_database_url())
