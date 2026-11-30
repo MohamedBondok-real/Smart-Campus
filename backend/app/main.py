@@ -203,13 +203,6 @@ def ask_assistant(payload: AskRequest):
         logger.info("RAG request started; regulation_version=%s", payload.regulation_version)
         passages = retrieve_context(client, payload.question, payload.regulation_version)
         logger.info("RAG retrieval completed; passage_count=%s; top_scores=%s", len(passages), [round(item.get("retrieval_score", 0.0), 3) for item in passages[:5]])
-        if not passages:
-            return AskResponse(
-                answer=f"لم أعثر على نص مناسب في مستندات لائحة {payload.regulation_version} المفهرسة. لا أستطيع تأكيد الإجابة؛ راجع شؤون الطلاب أو المصدر الرسمي للكلية.",
-                verified=False,
-                sources=[],
-            )
-
         evidence = "\n\n".join(
             f"[المصدر {i + 1}] {item['source_title']}، صفحة {item['page']}\n{item['content']}"
             for i, item in enumerate(passages)
