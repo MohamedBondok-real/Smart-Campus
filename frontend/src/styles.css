@@ -37,3 +37,13 @@
 .history-user p,.history-assistant p{white-space:pre-wrap;font-size:10px;line-height:1.8;color:#d0dfe4;margin:4px 0 0}
 .feedback-actions{display:flex;gap:7px;margin-top:12px}
 .feedback-note{display:block;color:#8fd9c9;font-size:9px;margin-top:7px}
+
+
+/* Separate, collapsible conversation history panel */
+.history-panel{margin:16px 0 28px;padding:18px 20px;background:linear-gradient(145deg,#111a30,#102f3d);border:1px solid #72cfc844;border-radius:16px;box-shadow:0 12px 32px #0002;animation:riseIn .25s ease-out}
+.history-panel-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-bottom:12px;border-bottom:1px solid #ffffff15}
+.history-panel-heading h3{margin:5px 0 0;font-size:17px;color:#e7f1f2}
+.history-panel .conversation-history{max-height:420px;overflow:auto;padding:3px 4px 3px 8px}
+.history-empty{color:#a8bdc5;font-size:12px;padding:14px 4px}
+.current-exchange{display:block}
+@media(max-width:650px){.history-panel{padding:14px 12px;margin:12px 0 22px}.history-panel-heading h3{font-size:14px}.history-panel .conversation-history{max-height:340px}}
