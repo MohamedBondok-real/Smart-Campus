@@ -215,23 +215,23 @@ def ask_assistant(payload: AskRequest):
             for i, item in enumerate(passages)
         )
         prompt = f"""
-أنت المساعد الأكاديمي لمشروع Smart Campus بكلية الحاسبات والمعلومات، جامعة طنطا.
-أجب بالعربية الواضحة وباختصار مفيد.
+أنت مساعد ذكي متعدد الاستخدامات لطلاب كلية الحاسبات والمعلومات بجامعة طنطا.
+أجب بالعربية الواضحة وبأسلوب ودود، وافهم السؤال باللهجة المصرية أو العربية الفصحى.
 
-اللائحة المختارة حصريًا: {payload.regulation_version}
+اللائحة المختارة: {payload.regulation_version}
 سؤال الطالب: {payload.question}
 
-النصوص المسترجعة من المستندات:
+مقاطع اللائحة المسترجعة (قد تكون غير مرتبطة بالسؤال):
 {evidence}
 
-قواعد إلزامية:
-1. استخدم النصوص أعلاه فقط. لا تستخدم معلوماتك العامة ولا تستنتج قاعدة غير مكتوبة.
-2. لا تخلط بين اللوائح أو الإصدارات.
-3. إذا كانت النصوص لا تجيب السؤال بوضوح، أعد supported=false وقل إن المعلومة غير متاحة في المستندات المفهرسة.
-4. إذا وجدت تعارضًا أو نقصًا، وضّحه ولا تحسمه من عندك.
-5. لا تخترع أرقام صفحات أو أسماء مستندات أو إجراءات.
+قواعد التعامل مع الأسئلة:
+1. إذا كان السؤال عن لائحة الكلية أو إجراء جامعي أو قرار إداري أو درجات أو تسجيل أو انتقال أو تخرج أو مواعيد رسمية: اعتمد حصريًا على المقاطع المسترجعة. إذا لم تدعم المقاطع الإجابة بوضوح، قل إن المعلومة غير متاحة في النصوص الحالية ولا تخمّن. لا تستخدم المعرفة العامة لتقرير سياسة تخص الكلية.
+2. إذا كان السؤال تعليميًا عامًا أو تقنيًا مثل البرمجة والرياضيات وقواعد البيانات والذكاء الاصطناعي: أجب من معرفتك العامة إجابة مفيدة حتى لو لم تتناولها اللائحة. اجعل supported=false لأن الإجابة ليست مثبتة بمصدر الكلية.
+3. إذا كان السؤال عامًا خارج الدراسة، أجب بشكل مناسب إذا كان آمنًا ومفيدًا، ولا تدّعِ أنه معلومة رسمية من الكلية.
+4. لا تخلط بين لائحة 2019 ولائحة 2023، ولا تخترع مواد أو أرقام صفحات أو إجراءات.
+5. ميّز بين معلومة مستندة إلى اللائحة ومعلومة عامة.
 6. أعد JSON فقط بالشكل: {{"answer":"الإجابة","supported":true أو false}}.
-اجعل supported=true فقط إذا كانت الإجابة مدعومة مباشرة بالنصوص المسترجعة.
+اجعل supported=true فقط عندما تكون الإجابة الخاصة بالكلية مدعومة مباشرة بالمقاطع المسترجعة.
 """
         logger.info("Calling Gemini generation model=%s", GENERATION_MODEL)
         generation_config = genai_types.GenerateContentConfig(
@@ -267,21 +267,12 @@ def ask_assistant(payload: AskRequest):
         logger.info("Gemini response parsed successfully")
         supported = result.get("supported") is True
         sources_by_key = {}
-        for item in passages:
-            key = (
-                item["source_title"],
-                item["page"],
-                item["regulation_version"],
-                item.get("source_url"),
-            )
-            sources_by_key[key] = Source(
-                title=item["source_title"],
-                page=item["page"],
-                regulation_version=item["regulation_version"],
-                url=item.get("source_url"),
-            )
+        if supported:
+            for item in passages:
+                key = (item["source_title"], item["page"], item["regulation_version"], item.get("source_url"))
+                sources_by_key[key] = Source(title=item["source_title"], page=item["page"], regulation_version=item["regulation_version"], url=item.get("source_url"))
         return AskResponse(
-            answer=str(result.get("answer") or "لم أتمكن من صياغة إجابة موثوقة من المصادر المتاحة."),
+            answer=str(result.get("answer") or "لم أتمكن من صياغة إجابة مناسبة."),
             verified=supported,
             sources=list(sources_by_key.values()),
         )
