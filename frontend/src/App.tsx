@@ -14,10 +14,12 @@ export default function App() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [history, setHistory] = useState<Turn[]>([]);
+  const [activeQuestion, setActiveQuestion] = useState("");
   const [feedback, setFeedback] = useState("");
 
   async function ask(value = question) {
     if (!value.trim()) return;
+    setActiveQuestion(value);
     setLoading(true); setError(""); setReply(null); setFeedback("");
     const controller = new AbortController();
     const timeoutId = window.setTimeout(() => controller.abort(), 45000);
@@ -43,7 +45,7 @@ export default function App() {
     }
   }
 
-  function newConversation() { setHistory([]); setReply(null); setQuestion(""); setError(""); setFeedback(""); }
+  function newConversation() { setHistory([]); setActiveQuestion(""); setReply(null); setQuestion(""); setError(""); setFeedback(""); }
 
   async function rateAnswer(rating: "helpful" | "not_helpful") {
     try { await fetch(`${API}/api/assistant/feedback`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ rating }) }); setFeedback(rating === "helpful" ? "شكرًا، سعيد إن الإجابة فادتك." : "شكرًا لتنبيهنا، هنراجع جودة الإجابة."); } catch { setFeedback("تعذر إرسال التقييم حاليًا."); }
@@ -87,8 +89,9 @@ export default function App() {
               <div className="composer"><textarea value={question} onChange={e=>setQuestion(e.target.value)} onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();ask();}}} placeholder="اسأل عن أي موضوع: برمجة، ذكاء اصطناعي، رياضيات، أو إجراءات الكلية..." rows={2} aria-label="اكتب سؤالك"/><div className="composer-footer"><span><MessageCircle size={14}/> Enter للإرسال · Shift + Enter لسطر جديد</span><button className="send-button" onClick={()=>ask()} disabled={loading||!question.trim()}>{loading?<span className="loader"/>:<>اسأل المساعد <ArrowLeft size={17}/></>}</button></div></div>
               {error&&<div className="error-message"><CircleHelp size={17}/>{error}</div>}
               {loading&&<div className="loading-message"><span className="loader dark-loader"/><span>بنراجع سؤالك...</span></div>}
-              {history.length>0&&<div className="conversation-history">{history.slice(0, -1).map((turn,i)=><div className={turn.role==="user"?"history-user":"history-assistant"} key={i}><b>{turn.role==="user"?"أنت":"Smart Campus"}</b><p>{turn.content}</p></div>)}</div>}
-              {reply&&<div className="reply-card"><div className={reply.verified?"reply-status verified":"reply-status unverified"}>{reply.verified?<CheckCircle2 size={17}/>:<Clock3 size={17}/>} {reply.verified?"إجابة موثقة":"إجابة عامة أو غير مثبتة باللائحة"}</div><p>{reply.answer}</p><div className="feedback-actions"><button className="suggestion-chip" onClick={()=>rateAnswer("helpful")}>مفيدة</button><button className="suggestion-chip" onClick={()=>rateAnswer("not_helpful")}>غير مفيدة</button></div>{feedback&&<small className="feedback-note">{feedback}</small>}{reply.sources?.length>0&&<div className="sources-list">{reply.sources.map((s,i)=><div className="source-item" key={i}><BookOpen size={15}/><span>{s.title}{s.page?` · صفحة ${s.page}`:""} · {s.regulation_version === "official" ? "موقع الكلية الرسمي" : `لائحة ${s.regulation_version}`}</span></div>)}</div>}</div>}
+              {(history.length>(reply?2:0))&&<div className="conversation-history"><div className="suggestions-label"><span/> سجل المحادثة السابقة</div>{history.slice(0, reply ? -2 : history.length).map((turn,i)=><div className={turn.role==="user"?"history-user":"history-assistant"} key={i}><b>{turn.role==="user"?"أنت":"Smart Campus"}</b><p>{turn.content}</p></div>)}</div>}
+              {activeQuestion&&<div className="current-exchange"><div className="history-user"><b>أنت</b><p>{activeQuestion}</p></div>}
+              {reply&&<div className="reply-card"><div className={reply.verified?"reply-status verified":"reply-status unverified"}>{reply.verified?<CheckCircle2 size={17}/>:<Clock3 size={17}/>} {reply.verified?"إجابة موثقة":"إجابة عامة أو غير مثبتة باللائحة"}</div><p>{reply.answer}</p><div className="feedback-actions"><button className="suggestion-chip" onClick={()=>rateAnswer("helpful")}>مفيدة</button><button className="suggestion-chip" onClick={()=>rateAnswer("not_helpful")}>غير مفيدة</button></div>{feedback&&<small className="feedback-note">{feedback}</small>}{reply.sources?.length>0&&<div className="sources-list">{reply.sources.map((s,i)=><div className="source-item" key={i}><BookOpen size={15}/><span>{s.title}{s.page?` · صفحة ${s.page}`:""} · {s.regulation_version === "official" ? "موقع الكلية الرسمي" : `لائحة ${s.regulation_version}`}</span></div>)}</div>}</div>}{activeQuestion&&</div>}
             </div>
             <div className="chat-disclaimer"><ShieldCheck size={14}/> إجابات اللوائح تُرفق بمصادرها، أما الشروحات العامة فلا تُعد قرارات رسمية من الكلية.</div>
           </div>
