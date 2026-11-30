@@ -59,6 +59,25 @@ def vector_literal(values):
     return "[" + ",".join(str(float(value)) for value in values) + "]"
 
 
+def embed_with_retry(client, model, contents):
+    """Retry Gemini embedding quota responses after the free-tier window resets."""
+    for attempt in range(6):
+        try:
+            return client.models.embed_content(
+                model=model,
+                contents=contents,
+                config={"output_dimensionality": DIMENSIONS},
+            )
+        except Exception as exc:
+            message = str(exc).lower()
+            is_rate_limit = "429" in message or "resource_exhausted" in message or "quota" in message
+            if not is_rate_limit or attempt == 5:
+                raise
+            wait_seconds = min(45 * (attempt + 1), 180)
+            print(f"  Gemini embedding quota/rate limit reached; waiting {wait_seconds}s before retry ({attempt + 1}/5)...", flush=True)
+            time.sleep(wait_seconds)
+
+
 def main():
     api_key = os.getenv("GEMINI_API_KEY")
     database_url = os.getenv("DATABASE_URL")
@@ -112,10 +131,10 @@ def main():
             print(f"Embedding {len(records)} chunks for {source['version']}...")
             for offset in range(0, len(records), BATCH_SIZE):
                 batch = records[offset:offset + BATCH_SIZE]
-                embedded = client.models.embed_content(
-                    model=os.getenv("GEMINI_EMBEDDING_MODEL", "gemini-embedding-001"),
-                    contents=[item["content"] for item in batch],
-                    config={"output_dimensionality": DIMENSIONS},
+                embedded = embed_with_retry(
+                    client,
+                    os.getenv("GEMINI_EMBEDDING_MODEL", "gemini-embedding-001"),
+                    [item["content"] for item in batch],
                 )
                 with connection.cursor() as cursor:
                     # Replace only chunks from this exact source/version.
@@ -149,7 +168,10 @@ def main():
                         )
                 connection.commit()
                 print(f"  Indexed {min(offset + len(batch), len(records))}/{len(records)}")
-                time.sleep(0.2)
+                # A batch contains 16 inputs; keep below the Gemini free-tier
+                # per-minute embedding request quota (100 inputs/minute).
+                if offset + BATCH_SIZE < len(records):
+                    time.sleep(10)
             print(f"Finished {source['version']}: {len(records)} chunks.")
 
     print("Ingestion complete. Review PDF extraction quality and test sample questions before relying on answers.")
