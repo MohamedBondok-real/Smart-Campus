@@ -4,6 +4,7 @@ import { ArrowLeft, ArrowUpLeft, BookOpen, CalendarDays, Check, CheckCircle2, Ch
 const API = import.meta.env.VITE_API_URL ?? (import.meta.env.DEV ? "http://localhost:8000" : "");
 type Source = { title: string; page?: number; regulation_version: string };
 type Reply = { answer: string; verified: boolean; sources: Source[] };
+type Turn = { role: "user" | "assistant"; content: string };
 const suggestions = ["إيه شروط تسجيل المواد؟", "إزاي أنظم جدولي الدراسي؟", "إيه إجراءات الاعتذار عن امتحان؟"];
 
 export default function App() {
@@ -12,16 +13,18 @@ export default function App() {
   const [reply, setReply] = useState<Reply | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [history, setHistory] = useState<Turn[]>([]);
+  const [feedback, setFeedback] = useState("");
 
   async function ask(value = question) {
     if (!value.trim()) return;
-    setQuestion(value); setLoading(true); setError(""); setReply(null);
+    setQuestion(value); setLoading(true); setError(""); setReply(null); setFeedback("");
     const controller = new AbortController();
     const timeoutId = window.setTimeout(() => controller.abort(), 45000);
     try {
-      const response = await fetch(`${API}/api/assistant/ask`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question: value, regulation_version: version }), signal: controller.signal });
+      const response = await fetch(`${API}/api/assistant/ask`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question: value, regulation_version: version, conversation_history: history.slice(-10) }), signal: controller.signal });
       if (!response.ok) throw new Error("حصلت مشكلة في الاتصال بالمساعد. جرّب تاني بعد شوية.");
-      setReply(await response.json());
+      const data: Reply = await response.json();\n      setReply(data);\n      setHistory(previous => [...previous, { role: "user", content: value }, { role: "assistant", content: data.answer }].slice(-20));
     } catch (e) {
       if (e instanceof DOMException && e.name === "AbortError") {
         setError("استغرق المساعد وقتًا أطول من المعتاد ولم يصل رد خلال 45 ثانية. جرّب مرة أخرى، وإذا تكررت المشكلة راجع سجلات Vercel.");
@@ -34,7 +37,7 @@ export default function App() {
     }
   }
 
-  return <div className="app-shell" dir="rtl">
+  function newConversation() { setHistory([]); setReply(null); setQuestion(""); setError(""); setFeedback(""); }\n\n  async function rateAnswer(rating: "helpful" | "not_helpful") {\n    try { await fetch(`${API}/api/assistant/feedback`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ rating }) }); setFeedback(rating === "helpful" ? "شكرًا، سعيد إن الإجابة فادتك." : "شكرًا لتنبيهنا، هنراجع جودة الإجابة."); } catch { setFeedback("تعذر إرسال التقييم حاليًا."); }\n  }\n\n  return <div className="app-shell" dir="rtl">
     <div className="ambient ambient-one"/><div className="ambient ambient-two"/>
     <header className="navbar">
       <a className="brand" href="#"><span className="brand-mark college-seal"><img src="https://view.tanta.edu.eg/univ/19a4b299-9810-42fe-9aea-78afeed897aad9272ba.png" alt="شعار كلية الحاسبات والمعلومات جامعة طنطا"/></span><span className="brand-copy"><strong>Smart Campus</strong><small>كلية الحاسبات والمعلومات · جامعة طنطا</small></span></a>
@@ -64,7 +67,7 @@ export default function App() {
             <div className="side-bottom"><CircleHelp size={16}/><span>السؤال عام؟ <a href="https://ci.tanta.edu.eg/" target="_blank" rel="noreferrer">راجع موقع الكلية</a></span></div>
           </aside>
           <div className="chat-panel">
-            <div className="chat-topline"><div className="assistant-avatar"><Sparkles size={19}/></div><div className="chat-title"><b>المساعد الأكاديمي</b><span><i/> جاهز لمساعدتك</span></div><span className="powered-label">AI ASSISTANT</span></div>
+            <div className="chat-topline"><div className="assistant-avatar"><Sparkles size={19}/></div><div className="chat-title"><b>المساعد الأكاديمي</b><span><i/> جاهز لمساعدتك</span></div><button className="suggestion-chip" onClick={newConversation}>محادثة جديدة</button><span className="powered-label">AI ASSISTANT</span></div>
             <div className="chat-body">
               <div className="welcome-message"><div className="message-avatar"><GraduationCap size={18}/></div><div className="message-bubble"><b>أهلًا بيك في Smart Campus 👋</b><p>أنا هنا عشان أساعدك تفهم اللوائح والإجراءات الجامعية. اكتب سؤالك أو اختار واحد من الأسئلة المقترحة.</p><small>اسأل عن أي موضوع دراسي أو تقني. وللأسئلة الإدارية، اختار لائحتك الصحيحة عشان الإجابة تكون دقيقة.</small></div></div>
               <div className="suggestions-label"><span/> أسئلة ممكن تهمك</div>
@@ -72,7 +75,7 @@ export default function App() {
               <div className="composer"><textarea value={question} onChange={e=>setQuestion(e.target.value)} onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();ask();}}} placeholder="اسأل عن أي موضوع: برمجة، ذكاء اصطناعي، رياضيات، أو إجراءات الكلية..." rows={2} aria-label="اكتب سؤالك"/><div className="composer-footer"><span><MessageCircle size={14}/> Enter للإرسال · Shift + Enter لسطر جديد</span><button className="send-button" onClick={()=>ask()} disabled={loading||!question.trim()}>{loading?<span className="loader"/>:<>اسأل المساعد <ArrowLeft size={17}/></>}</button></div></div>
               {error&&<div className="error-message"><CircleHelp size={17}/>{error}</div>}
               {loading&&<div className="loading-message"><span className="loader dark-loader"/><span>بنراجع سؤالك...</span></div>}
-              {reply&&<div className="reply-card"><div className={reply.verified?"reply-status verified":"reply-status unverified"}>{reply.verified?<CheckCircle2 size={17}/>:<Clock3 size={17}/>} {reply.verified?"إجابة موثقة":"إجابة عامة أو غير مثبتة باللائحة"}</div><p>{reply.answer}</p>{reply.sources?.length>0&&<div className="sources-list">{reply.sources.map((s,i)=><div className="source-item" key={i}><BookOpen size={15}/><span>{s.title}{s.page?` · صفحة ${s.page}`:""} · {s.regulation_version === "official" ? "موقع الكلية الرسمي" : `لائحة ${s.regulation_version}`}</span></div>)}</div>}</div>}
+              {history.length>0&&<div className="conversation-history">{history.map((turn,i)=><div className={turn.role==="user"?"history-user":"history-assistant"} key={i}><b>{turn.role==="user"?"أنت":"Smart Campus"}</b><p>{turn.content}</p></div>)}</div>}\n              {reply&&<div className="reply-card"><div className={reply.verified?"reply-status verified":"reply-status unverified"}>{reply.verified?<CheckCircle2 size={17}/>:<Clock3 size={17}/>} {reply.verified?"إجابة موثقة":"إجابة عامة أو غير مثبتة باللائحة"}</div><p>{reply.answer}</p><div className="feedback-actions"><button className="suggestion-chip" onClick={()=>rateAnswer("helpful")}>مفيدة</button><button className="suggestion-chip" onClick={()=>rateAnswer("not_helpful")}>غير مفيدة</button></div>{feedback&&<small className="feedback-note">{feedback}</small>}{reply.sources?.length>0&&<div className="sources-list">{reply.sources.map((s,i)=><div className="source-item" key={i}><BookOpen size={15}/><span>{s.title}{s.page?` · صفحة ${s.page}`:""} · {s.regulation_version === "official" ? "موقع الكلية الرسمي" : `لائحة ${s.regulation_version}`}</span></div>)}</div>}</div>}
             </div>
             <div className="chat-disclaimer"><ShieldCheck size={14}/> إجابات اللوائح تُرفق بمصادرها، أما الشروحات العامة فلا تُعد قرارات رسمية من الكلية.</div>
           </div>
