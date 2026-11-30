@@ -24,7 +24,7 @@ except ImportError:
     genai_errors = None
     genai_types = None
 
-RegulationVersion = Literal["2019", "2023"]
+RegulationVersion = Literal["2019", "2023", "official"]
 EMBEDDING_MODEL = os.getenv("GEMINI_EMBEDDING_MODEL", "gemini-embedding-001")
 GENERATION_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
 FALLBACK_GENERATION_MODEL = os.getenv("GEMINI_FALLBACK_MODEL", "gemini-3.5-flash-lite")
@@ -125,7 +125,7 @@ def retrieve_context(client, question: str, version: str) -> list[dict]:
                    (1 - (d.embedding <=> q.query_embedding))::float AS similarity,
                    0.0::float AS lexical_score
             FROM public.documents d CROSS JOIN query_data q
-            WHERE d.regulation_version = %s
+            WHERE d.regulation_version IN (%s, 'official')
             ORDER BY d.embedding <=> q.query_embedding
             LIMIT 24
         ),
@@ -134,7 +134,7 @@ def retrieve_context(client, question: str, version: str) -> list[dict]:
                    d.content, 0.0::float AS similarity,
                    ts_rank(to_tsvector('simple', d.content), q.query_terms)::float AS lexical_score
             FROM public.documents d CROSS JOIN query_data q
-            WHERE d.regulation_version = %s
+            WHERE d.regulation_version IN (%s, 'official')
               AND numnode(q.query_terms) > 0
               AND to_tsvector('simple', d.content) @@ q.query_terms
             ORDER BY lexical_score DESC
@@ -211,14 +211,14 @@ def ask_assistant(payload: AskRequest):
 أنت مساعد ذكي متعدد الاستخدامات لطلاب كلية الحاسبات والمعلومات بجامعة طنطا.
 أجب بالعربية الواضحة وبأسلوب ودود، وافهم السؤال باللهجة المصرية أو العربية الفصحى.
 
-اللائحة المختارة: {payload.regulation_version}
+اللائحة المختارة للأسئلة التنظيمية: {payload.regulation_version}. تظهر أيضًا المصادر الرسمية العامة المصنفة official.
 سؤال الطالب: {payload.question}
 
 مقاطع اللائحة المسترجعة (قد تكون غير مرتبطة بالسؤال):
 {evidence}
 
 قواعد التعامل مع الأسئلة:
-1. إذا كان السؤال عن لائحة الكلية أو إجراء جامعي أو قرار إداري أو درجات أو تسجيل أو انتقال أو تخرج أو مواعيد رسمية: اعتمد حصريًا على المقاطع المسترجعة. إذا لم تدعم المقاطع الإجابة بوضوح، قل إن المعلومة غير متاحة في النصوص الحالية ولا تخمّن. لا تستخدم المعرفة العامة لتقرير سياسة تخص الكلية.
+1. إذا كان السؤال عن لائحة الكلية أو إجراء جامعي أو قرار إداري أو درجات أو تسجيل أو انتقال أو تخرج أو مواعيد رسمية: اعتمد حصريًا على المقاطع المسترجعة من اللائحة المختارة والمصادر الرسمية المصنفة official. إذا لم تدعم المقاطع الإجابة بوضوح، قل إن المعلومة غير متاحة ولا تخمّن. لا تفترض سنة الطالب أو نوعه أو حالته أو أي بيانات شخصية لم يذكرها. لا تستخدم المعرفة العامة لتقرير سياسة تخص الكلية.
 2. إذا كان السؤال تعليميًا عامًا أو تقنيًا مثل البرمجة والرياضيات وقواعد البيانات والذكاء الاصطناعي: أجب من معرفتك العامة إجابة مفيدة حتى لو لم تتناولها اللائحة. اجعل supported=false لأن الإجابة ليست مثبتة بمصدر الكلية.
 3. إذا كان السؤال عامًا خارج الدراسة، أجب بشكل مناسب إذا كان آمنًا ومفيدًا، ولا تدّعِ أنه معلومة رسمية من الكلية.
 4. لا تخلط بين لائحة 2019 ولائحة 2023، ولا تخترع مواد أو أرقام صفحات أو إجراءات.
