@@ -1,4 +1,5 @@
 import json
+import logging
 import os
 from typing import Literal
 
@@ -25,6 +26,8 @@ GENERATION_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
 VECTOR_DIMENSIONS = 768
 RETRIEVAL_COUNT = int(os.getenv("RAG_MATCH_COUNT", "7"))
 SIMILARITY_THRESHOLD = float(os.getenv("RAG_SIMILARITY_THRESHOLD", "0.35"))
+
+logger = logging.getLogger("smart_campus")
 
 app = FastAPI(title="Smart Campus API", version="0.3.0")
 
@@ -148,6 +151,8 @@ def health():
         "database_configured": database_configured,
         "database_connected": database_connected,
         "ready_for_rag": llm_configured and database_connected,
+        "generation_model": GENERATION_MODEL,
+        "embedding_model": EMBEDDING_MODEL,
     }
 
 
@@ -168,7 +173,9 @@ def ask_assistant(payload: AskRequest):
         )
 
     try:
+        logger.info("RAG request started; regulation_version=%s", payload.regulation_version)
         passages = retrieve_context(client, payload.question, payload.regulation_version)
+        logger.info("RAG retrieval completed; passage_count=%s", len(passages))
         if not passages:
             return AskResponse(
                 answer=f"لم أعثر على نص مناسب في مستندات لائحة {payload.regulation_version} المفهرسة. لا أستطيع تأكيد الإجابة؛ راجع شؤون الطلاب أو المصدر الرسمي للكلية.",
@@ -199,12 +206,14 @@ def ask_assistant(payload: AskRequest):
 6. أعد JSON فقط بالشكل: {{"answer":"الإجابة","supported":true أو false}}.
 اجعل supported=true فقط إذا كانت الإجابة مدعومة مباشرة بالنصوص المسترجعة.
 """
+        logger.info("Calling Gemini generation model=%s", GENERATION_MODEL)
         response = client.models.generate_content(
             model=GENERATION_MODEL,
             contents=prompt,
             config={"response_mime_type": "application/json"},
         )
         result = json.loads(response.text or "{}")
+        logger.info("Gemini response parsed successfully")
         supported = result.get("supported") is True
         sources_by_key = {}
         for item in passages:
@@ -226,12 +235,14 @@ def ask_assistant(payload: AskRequest):
             sources=list(sources_by_key.values()),
         )
     except (psycopg.Error, ValueError, KeyError, TypeError):
+        logger.exception("Database, retrieval, or response parsing failed")
         return AskResponse(
             answer="حصلت مشكلة أثناء البحث في قاعدة البيانات أو معالجة الإجابة. راجع إعدادات PostgreSQL وحاول مرة أخرى.",
             verified=False,
             sources=[],
         )
     except Exception:
+        logger.exception("Unexpected Gemini/RAG service failure")
         return AskResponse(
             answer="تعذر الاتصال بخدمة الذكاء الاصطناعي حاليًا. راجع سجلات الخادم وحاول مرة أخرى.",
             verified=False,
