@@ -14,12 +14,11 @@ export default function App() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [history, setHistory] = useState<Turn[]>([]);
-  const [activeQuestion, setActiveQuestion] = useState("");
+  const [showHistory, setShowHistory] = useState(false);
   const [feedback, setFeedback] = useState("");
 
   async function ask(value = question) {
     if (!value.trim()) return;
-    setActiveQuestion(value);
     setLoading(true); setError(""); setReply(null); setFeedback("");
     const controller = new AbortController();
     const timeoutId = window.setTimeout(() => controller.abort(), 45000);
@@ -45,7 +44,7 @@ export default function App() {
     }
   }
 
-  function newConversation() { setHistory([]); setActiveQuestion(""); setReply(null); setQuestion(""); setError(""); setFeedback(""); }
+  function newConversation() { setHistory([]); setReply(null); setQuestion(""); setError(""); setFeedback(""); setShowHistory(false); }
 
   async function rateAnswer(rating: "helpful" | "not_helpful") {
     try { await fetch(`${API}/api/assistant/feedback`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ rating }) }); setFeedback(rating === "helpful" ? "شكرًا، سعيد إن الإجابة فادتك." : "شكرًا لتنبيهنا، هنراجع جودة الإجابة."); } catch { setFeedback("تعذر إرسال التقييم حاليًا."); }
@@ -81,7 +80,7 @@ export default function App() {
             <div className="side-bottom"><CircleHelp size={16}/><span>السؤال عام؟ <a href="https://ci.tanta.edu.eg/" target="_blank" rel="noreferrer">راجع موقع الكلية</a></span></div>
           </aside>
           <div className="chat-panel">
-            <div className="chat-topline"><div className="assistant-avatar"><Sparkles size={19}/></div><div className="chat-title"><b>المساعد الأكاديمي</b><span><i/> جاهز لمساعدتك</span></div><button className="suggestion-chip" onClick={newConversation}>محادثة جديدة</button><span className="powered-label">AI ASSISTANT</span></div>
+            <div className="chat-topline"><div className="assistant-avatar"><Sparkles size={19}/></div><div className="chat-title"><b>المساعد الأكاديمي</b><span><i/> جاهز لمساعدتك</span></div><button className="suggestion-chip" onClick={()=>setShowHistory(value=>!value)}>سجل المحادثة ({history.length/2})</button><button className="suggestion-chip" onClick={newConversation}>محادثة جديدة</button><span className="powered-label">AI ASSISTANT</span></div>
             <div className="chat-body">
               <div className="welcome-message"><div className="message-avatar"><GraduationCap size={18}/></div><div className="message-bubble"><b>أهلًا بيك في Smart Campus 👋</b><p>أنا هنا عشان أساعدك تفهم اللوائح والإجراءات الجامعية. اكتب سؤالك أو اختار واحد من الأسئلة المقترحة.</p><small>اسأل عن أي موضوع دراسي أو تقني. وللأسئلة الإدارية، اختار لائحتك الصحيحة عشان الإجابة تكون دقيقة.</small></div></div>
               <div className="suggestions-label"><span/> أسئلة ممكن تهمك</div>
@@ -89,15 +88,12 @@ export default function App() {
               <div className="composer"><textarea value={question} onChange={e=>setQuestion(e.target.value)} onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();ask();}}} placeholder="اسأل عن أي موضوع: برمجة، ذكاء اصطناعي، رياضيات، أو إجراءات الكلية..." rows={2} aria-label="اكتب سؤالك"/><div className="composer-footer"><span><MessageCircle size={14}/> Enter للإرسال · Shift + Enter لسطر جديد</span><button className="send-button" onClick={()=>ask()} disabled={loading||!question.trim()}>{loading?<span className="loader"/>:<>اسأل المساعد <ArrowLeft size={17}/></>}</button></div></div>
               {error&&<div className="error-message"><CircleHelp size={17}/>{error}</div>}
               {loading&&<div className="loading-message"><span className="loader dark-loader"/><span>بنراجع سؤالك...</span></div>}
-              {(history.length>(reply?2:0))&&<div className="conversation-history"><div className="suggestions-label"><span/> سجل المحادثة السابقة</div>{history.slice(0, reply ? -2 : history.length).map((turn,i)=><div className={turn.role==="user"?"history-user":"history-assistant"} key={i}><b>{turn.role==="user"?"أنت":"Smart Campus"}</b><p>{turn.content}</p></div>)}</div>}
-              {activeQuestion&&<div className="current-exchange">
-                <div className="history-user"><b>أنت</b><p>{activeQuestion}</p></div>
-                {reply&&<div className="reply-card"><div className={reply.verified?"reply-status verified":"reply-status unverified"}>{reply.verified?<CheckCircle2 size={17}/>:<Clock3 size={17}/>} {reply.verified?"إجابة موثقة":"إجابة عامة أو غير مثبتة باللائحة"}</div><p>{reply.answer}</p><div className="feedback-actions"><button className="suggestion-chip" onClick={()=>rateAnswer("helpful")}>مفيدة</button><button className="suggestion-chip" onClick={()=>rateAnswer("not_helpful")}>غير مفيدة</button></div>{feedback&&<small className="feedback-note">{feedback}</small>}{reply.sources?.length>0&&<div className="sources-list">{reply.sources.map((s,i)=><div className="source-item" key={i}><BookOpen size={15}/><span>{s.title}{s.page?` · صفحة ${s.page}`:""} · {s.regulation_version === "official" ? "موقع الكلية الرسمي" : `لائحة ${s.regulation_version}`}</span></div>)}</div>}</div>}
-              </div>}
+              {reply&&<div className="reply-card"><div className={reply.verified?"reply-status verified":"reply-status unverified"}>{reply.verified?<CheckCircle2 size={17}/>:<Clock3 size={17}/>} {reply.verified?"إجابة موثقة":"إجابة عامة أو غير مثبتة باللائحة"}</div><p>{reply.answer}</p><div className="feedback-actions"><button className="suggestion-chip" onClick={()=>rateAnswer("helpful")}>مفيدة</button><button className="suggestion-chip" onClick={()=>rateAnswer("not_helpful")}>غير مفيدة</button></div>{feedback&&<small className="feedback-note">{feedback}</small>}{reply.sources?.length>0&&<div className="sources-list">{reply.sources.map((s,i)=><div className="source-item" key={i}><BookOpen size={15}/><span>{s.title}{s.page?` · صفحة ${s.page}`:""} · {s.regulation_version === "official" ? "موقع الكلية الرسمي" : `لائحة ${s.regulation_version}`}</span></div>)}</div>}</div>}
             </div>
             <div className="chat-disclaimer"><ShieldCheck size={14}/> إجابات اللوائح تُرفق بمصادرها، أما الشروحات العامة فلا تُعد قرارات رسمية من الكلية.</div>
           </div>
         </div>
+        {showHistory&&<section className="history-panel"><div className="history-panel-heading"><div><span className="section-kicker">محادثاتك السابقة</span><h3>سجل المحادثة</h3></div><button className="suggestion-chip" onClick={()=>setShowHistory(false)}>إغلاق السجل</button></div>{history.length===0?<p className="history-empty">لسه مفيش محادثات محفوظة.</p>:<div className="conversation-history">{history.map((turn,i)=><div className={turn.role==="user"?"history-user":"history-assistant"} key={i}><b>{turn.role==="user"?"سؤالك":"الإجابة"}</b><p>{turn.content}</p></div>)}</div>}</section>}
       </section>
 
       <section className="benefits"><div className="benefit-heading"><span className="section-kicker">مصمم عشانك</span><h2>تجربة جامعية أذكى، من أول سؤال.</h2></div><div className="benefit-grid">
