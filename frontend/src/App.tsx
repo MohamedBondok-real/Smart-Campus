@@ -17,12 +17,22 @@ export default function App() {
     if (!value.trim()) return;
     if (version === "unknown") { setError("اختار لائحتك الدراسية الأول عشان نقدر نوجّهك بشكل صحيح."); return; }
     setQuestion(value); setLoading(true); setError(""); setReply(null);
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 45000);
     try {
-      const response = await fetch(`${API}/api/assistant/ask`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question: value, regulation_version: version }) });
+      const response = await fetch(`${API}/api/assistant/ask`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question: value, regulation_version: version }), signal: controller.signal });
       if (!response.ok) throw new Error("حصلت مشكلة في الاتصال بالمساعد. جرّب تاني بعد شوية.");
       setReply(await response.json());
-    } catch (e) { setError(e instanceof Error ? e.message : "حصل خطأ غير متوقع."); }
-    finally { setLoading(false); }
+    } catch (e) {
+      if (e instanceof DOMException && e.name === "AbortError") {
+        setError("استغرق المساعد وقتًا أطول من المعتاد ولم يصل رد خلال 45 ثانية. جرّب مرة أخرى، وإذا تكررت المشكلة راجع سجلات Vercel.");
+      } else {
+        setError(e instanceof Error ? e.message : "حصل خطأ غير متوقع.");
+      }
+    } finally {
+      window.clearTimeout(timeoutId);
+      setLoading(false);
+    }
   }
 
   return <div className="app-shell" dir="rtl">
