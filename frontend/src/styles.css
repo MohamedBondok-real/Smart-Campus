@@ -1,5 +1,5 @@
 @import url('https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800;900&display=swap');
-:root{font-family:'Cairo',Tahoma,Arial,sans-serif;color:#f4f5ff;background:#090d1b;font-synthesis:none;text-rendering:optimizeLegibility;font-optical-sizing:auto}
+:root{font-family:'Cairo',Tahoma,Arial,system-ui,sans-serif;color:#f4f5ff;background:#090d1b;font-synthesis:none;text-rendering:optimizeLegibility;font-optical-sizing:auto}
 *{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;min-width:320px;background:#090d1b}button,select,textarea{font:inherit}button,a,select{-webkit-tap-highlight-color:transparent}a{color:inherit;text-decoration:none}button{cursor:pointer}
 .app-shell{min-height:100vh;position:relative;overflow:hidden;background:radial-gradient(ellipse at 78% 8%,#24204d70 0,transparent 34%),radial-gradient(ellipse at 5% 48%,#102c3d55 0,transparent 32%),#090d1b}
 .ambient{position:absolute;pointer-events:none;border-radius:50%;filter:blur(85px);opacity:.22;z-index:0;animation:ambientFloat 13s ease-in-out infinite alternate}.ambient-one{width:330px;height:330px;background:#7856ff;top:150px;right:-170px}.ambient-two{width:260px;height:260px;background:#16c6b2;top:780px;left:-150px;animation-delay:-6s}
