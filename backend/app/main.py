@@ -26,11 +26,11 @@ except ImportError:
 
 RegulationVersion = Literal["2019", "2023", "official"]
 EMBEDDING_MODEL = os.getenv("GEMINI_EMBEDDING_MODEL", "gemini-embedding-001")
-GENERATION_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
-FALLBACK_GENERATION_MODEL = os.getenv("GEMINI_FALLBACK_MODEL", "gemini-3.5-flash-lite")
-GEMINI_HTTP_TIMEOUT_MS = int(os.getenv("GEMINI_HTTP_TIMEOUT_MS", "45000"))
+GENERATION_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
+FALLBACK_GENERATION_MODEL = os.getenv("GEMINI_FALLBACK_MODEL", "gemini-3.8-flash")
+GEMINI_HTTP_TIMEOUT_MS = int(os.getenv("GEMINI_HTTP_TIMEOUT_MS", "12000"))
 VECTOR_DIMENSIONS = 768
-RETRIEVAL_COUNT = int(os.getenv("RAG_MATCH_COUNT", "7"))
+RETRIEVAL_COUNT = int(os.getenv("RAG_MATCH_COUNT", "5"))
 SIMILARITY_THRESHOLD = float(os.getenv("RAG_SIMILARITY_THRESHOLD", "0.35"))
 
 logger = logging.getLogger("smart_campus")
@@ -109,6 +109,20 @@ def embed_text(client, text: str) -> list[float]:
 
 def vector_literal(values: list[float]) -> str:
     return "[" + ",".join(str(float(value)) for value in values) + "]"
+
+
+def is_official_question(question: str) -> bool:
+    """Route university policy and administrative questions through RAG."""
+    text = question.lower()
+    keywords = (
+        "لائحة", "التقديم", "اوراق", "أوراق", "مستندات", "شؤون الطلاب",
+        "تسجيل المواد", "حذف", "اضافة", "إضافة", "سحب", "اعتذار",
+        "التحويل", "الانتقال", "النجاح", "الرسوب", "التخرج", "المصروفات",
+        "المصاريف", "الرسوم", "الغياب", "الحضور", "الامتحان", "امتحان",
+        "التنسيق", "القيد", "الفرقة", "المستوى", "ساعات معتمدة",
+        "مواعيد", "قرار الكلية", "إدارة الكلية",
+    )
+    return any(term in text for term in keywords)
 
 
 def retrieve_context(client, question: str, version: str) -> list[dict]:
@@ -200,9 +214,14 @@ def ask_assistant(payload: AskRequest):
         )
 
     try:
-        logger.info("RAG request started; regulation_version=%s", payload.regulation_version)
-        passages = retrieve_context(client, payload.question, payload.regulation_version)
-        logger.info("RAG retrieval completed; passage_count=%s; top_scores=%s", len(passages), [round(item.get("retrieval_score", 0.0), 3) for item in passages[:5]])
+        official_question = is_official_question(payload.question)
+        passages = []
+        if official_question:
+            logger.info("Administrative question detected; running RAG; regulation_version=%s", payload.regulation_version)
+            passages = retrieve_context(client, payload.question, payload.regulation_version)
+            logger.info("RAG retrieval completed; passage_count=%s; top_scores=%s", len(passages), [round(item.get("retrieval_score", 0.0), 3) for item in passages[:5]])
+        else:
+            logger.info("General/educational question detected; skipping RAG for lower latency")
         evidence = "\n\n".join(
             f"[المصدر {i + 1}] {item['source_title']}، صفحة {item['page']}\n{item['content']}"
             for i, item in enumerate(passages)
@@ -218,9 +237,10 @@ def ask_assistant(payload: AskRequest):
 {evidence}
 
 قواعد التعامل مع الأسئلة:
-1. إذا كان السؤال عن لائحة الكلية أو إجراء جامعي أو قرار إداري أو درجات أو تسجيل أو انتقال أو تخرج أو مواعيد رسمية: اعتمد حصريًا على المقاطع المسترجعة من اللائحة المختارة والمصادر الرسمية المصنفة official. إذا لم تدعم المقاطع الإجابة بوضوح، قل إن المعلومة غير متاحة ولا تخمّن. لا تفترض سنة الطالب أو نوعه أو حالته أو أي بيانات شخصية لم يذكرها. لا تستخدم المعرفة العامة لتقرير سياسة تخص الكلية.
-2. إذا كان السؤال تعليميًا عامًا أو تقنيًا مثل البرمجة والرياضيات وقواعد البيانات والذكاء الاصطناعي: أجب من معرفتك العامة إجابة مفيدة حتى لو لم تتناولها اللائحة. اجعل supported=false لأن الإجابة ليست مثبتة بمصدر الكلية.
-3. إذا كان السؤال عامًا خارج الدراسة، أجب بشكل مناسب إذا كان آمنًا ومفيدًا، ولا تدّعِ أنه معلومة رسمية من الكلية.
+1. تصنيف السؤال الحالي: {"إداري/جامعي يحتاج مصادر" if official_question else "عام/تعليمي لا يحتاج بحث قاعدة البيانات"}.
+2. في السؤال الإداري/الجامعي: اعتمد حصريًا على المقاطع المسترجعة من اللائحة المختارة والمصادر الرسمية. إذا لم تدعم المقاطع الإجابة بوضوح، قل إن المعلومة غير متاحة ولا تخمّن. لا تفترض سنة الطالب أو نوعه أو حالته.
+3. في السؤال التعليمي أو التقني أو العام: أجب مباشرة من معرفتك العامة بإجابة مفيدة وواضحة، ولا تقل إن المعلومة غير متاحة لمجرد عدم وجود مقاطع من قاعدة البيانات.
+4. لا تدّعِ أن الإجابة العامة قرار رسمي من الكلية.
 4. لا تخلط بين لائحة 2019 ولائحة 2023، ولا تخترع مواد أو أرقام صفحات أو إجراءات.
 5. ميّز بين معلومة مستندة إلى اللائحة ومعلومة عامة.
 6. أعد JSON فقط بالشكل: {{"answer":"الإجابة","supported":true أو false}}.
@@ -229,7 +249,7 @@ def ask_assistant(payload: AskRequest):
         logger.info("Calling Gemini generation model=%s", GENERATION_MODEL)
         generation_config = genai_types.GenerateContentConfig(
             response_mime_type="application/json",
-            max_output_tokens=1024,
+            max_output_tokens=700,
             thinking_config=genai_types.ThinkingConfig(thinking_level="low"),
         )
         try:
@@ -260,7 +280,7 @@ def ask_assistant(payload: AskRequest):
         logger.info("Gemini response parsed successfully")
         supported = result.get("supported") is True
         sources_by_key = {}
-        if supported:
+        if supported and official_question:
             for item in passages:
                 key = (item["source_title"], item["page"], item["regulation_version"], item.get("source_url"))
                 sources_by_key[key] = Source(title=item["source_title"], page=item["page"], regulation_version=item["regulation_version"], url=item.get("source_url"))
