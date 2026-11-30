@@ -6,18 +6,17 @@ Arabic-first student-support prototype for the Faculty of Computers and Informat
 - React + TypeScript + Vite frontend
 - FastAPI backend
 - Gemini LLM + Gemini embeddings
-- Supabase Postgres + pgvector for version-filtered RAG
+- Neon PostgreSQL + pgvector for version-filtered RAG
 
 ## Local setup
 
 ### 1. Configure backend secrets
 Copy `backend/.env.example` to `backend/.env` and fill in:
 - `GEMINI_API_KEY`: create a key in [Google AI Studio](https://aistudio.google.com/apikey)
-- `SUPABASE_URL`: your Supabase project URL
-- `SUPABASE_SERVICE_ROLE_KEY`: backend-only service role key; never expose it in frontend code or commit it.
+- `DATABASE_URL`: Neon PostgreSQL connection string. Keep it private; do not put it in frontend code or commit it.
 
 ### 2. Create the vector database
-Open Supabase SQL Editor and run the complete script in `backend/sql/schema.sql`.
+Open the Neon SQL Editor and run the complete script in `backend/sql/schema.sql`. This enables pgvector and creates the documents table and vector index.
 
 ### 3. Install and ingest official PDFs
 ```bash
@@ -29,7 +28,7 @@ pip install -r requirements.txt
 python scripts/ingest_regulations.py
 ```
 
-The ingestion script downloads the two faculty-hosted PDF URLs configured in the script, extracts text page-by-page, embeds chunks, and stores page/source metadata. Inspect both PDFs and confirm their effective regulation versions before treating the data as authoritative. Scanned pages may need OCR; extraction quality must be reviewed.
+The ingestion script downloads the faculty-hosted PDF URLs configured in the script, extracts text page-by-page, embeds chunks, and stores page/source metadata in PostgreSQL. Inspect both PDFs and confirm their effective regulation versions before treating the data as authoritative. Scanned pages may need OCR; extraction quality must be reviewed.
 
 ### 4. Run the API
 ```bash
@@ -50,14 +49,14 @@ Set these environment variables for the backend service in Vercel:
 - `GEMINI_API_KEY`
 - `GEMINI_MODEL` (default: `gemini-3.8-flash`)
 - `GEMINI_EMBEDDING_MODEL` (default: `gemini-embedding-001`)
-- `SUPABASE_URL`
-- `SUPABASE_SERVICE_ROLE_KEY`
+- `DATABASE_URL` (Neon connection string)
+- `DB_SSLMODE=require`
 - `CORS_ORIGINS` (include the deployed frontend origin)
 
-Redeploy after changing environment variables. Run the ingestion script once from a trusted local machine after the Supabase schema is created; do not run ingestion on every Vercel request.
+Redeploy after changing environment variables. Run the ingestion script once from a trusted local machine after the Neon schema is created; do not run ingestion on every Vercel request.
 
 ## Important safeguards
-- 2019 and 2023 are stored and queried separately. The selected version is enforced in the database RPC.
+- 2019 and 2023 are stored and queried separately. The selected version is enforced in the PostgreSQL query.
 - The LLM receives retrieved passages only and must return whether the evidence supports its answer.
 - No matching passages means no academic answer is generated.
 - Source title, source URL, and PDF page are returned with each answer.
