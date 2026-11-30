@@ -37,7 +37,7 @@ export default function App() {
   return <div className="app-shell" dir="rtl">
     <div className="ambient ambient-one"/><div className="ambient ambient-two"/>
     <header className="navbar">
-      <a className="brand" href="#"><span className="brand-mark college-seal" aria-label="شعار مستوحى من كلية الحاسبات والمعلومات"><svg viewBox="0 0 64 64" role="img" aria-hidden="true"><circle cx="32" cy="32" r="29" fill="#fff" stroke="#087f8c" strokeWidth="3"/><circle cx="32" cy="32" r="23" fill="#eaf7f6" stroke="#d6a83d" strokeWidth="1.5"/><rect x="17" y="20" width="30" height="20" rx="3" fill="#087f8c"/><rect x="20" y="23" width="24" height="14" rx="1" fill="#fff"/><path d="M13 45h38l-4 4H17z" fill="#d6a83d"/><path d="M25 29h14M25 33h10" stroke="#087f8c" strokeWidth="1.5" strokeLinecap="round"/></svg></span><span className="brand-copy"><strong>Smart Campus</strong><small>كلية الحاسبات والمعلومات · جامعة طنطا</small></span></a>
+      <a className="brand" href="#"><span className="brand-mark college-seal"><img src="https://view.tanta.edu.eg/univ/19a4b299-9810-42fe-9aea-78afeed897aad9272ba.png" alt="شعار كلية الحاسبات والمعلومات جامعة طنطا"/></span><span className="brand-copy"><strong>Smart Campus</strong><small>كلية الحاسبات والمعلومات · جامعة طنطا</small></span></a>
       <div className="nav-meta"><span className="live-dot"/><span>مساعدك الأكاديمي الذكي</span><i/><span className="faculty-name">كلية الحاسبات والمعلومات · جامعة طنطا</span></div>
       <a className="nav-link" href="https://ci.tanta.edu.eg/" target="_blank" rel="noreferrer">موقع الكلية <ArrowUpLeft size={15}/></a>
     </header>
