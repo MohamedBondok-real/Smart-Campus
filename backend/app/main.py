@@ -241,7 +241,7 @@ def ask_assistant(payload: AskRequest):
 2. في السؤال الإداري/الجامعي: اعتمد حصريًا على المقاطع المسترجعة من اللائحة المختارة والمصادر الرسمية. إذا لم تدعم المقاطع الإجابة بوضوح، قل إن المعلومة غير متاحة ولا تخمّن. لا تفترض سنة الطالب أو نوعه أو حالته.
 3. في السؤال التعليمي أو التقني أو العام: أجب مباشرة من معرفتك العامة بإجابة مفيدة وواضحة، ولا تقل إن المعلومة غير متاحة لمجرد عدم وجود مقاطع من قاعدة البيانات.
 4. لا تدّعِ أن الإجابة العامة قرار رسمي من الكلية.
-4. لا تخلط بين لائحة 2019 ولائحة 2023، ولا تخترع مواد أو أرقام صفحات أو إجراءات.
+5. لا تخلط بين لائحة 2019 ولائحة 2023، ولا تخترع مواد أو أرقام صفحات أو إجراءات.
 5. ميّز بين معلومة مستندة إلى اللائحة ومعلومة عامة.
 6. أعد JSON فقط بالشكل: {{"answer":"الإجابة","supported":true أو false}}.
 اجعل supported=true فقط عندما تكون الإجابة الخاصة بالكلية مدعومة مباشرة بالمقاطع المسترجعة.
@@ -278,7 +278,7 @@ def ask_assistant(payload: AskRequest):
                 raise
         result = json.loads(response.text or "{}")
         logger.info("Gemini response parsed successfully")
-        supported = result.get("supported") is True
+        supported = result.get("supported") is True and official_question
         sources_by_key = {}
         if supported and official_question:
             for item in passages:
