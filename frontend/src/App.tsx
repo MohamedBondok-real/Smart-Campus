@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { BookOpen, CalendarDays, CheckCircle2, GraduationCap, MessageCircle, ShieldCheck, Sparkles } from "lucide-react";
 
-const API = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
+// Same-origin API in production; localhost API during local development.
+const API = import.meta.env.VITE_API_URL ?? (import.meta.env.DEV ? "http://localhost:8000" : "");
 
 type Reply = { answer: string; verified: boolean; sources: { title: string; page?: number; regulation_version: string }[] };
 
