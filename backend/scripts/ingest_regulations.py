@@ -145,6 +145,8 @@ def main():
         sslmode=os.getenv("DB_SSLMODE", "require"),
     ) as connection:
         with connection.cursor() as cursor:
+            cursor.execute("ALTER TABLE public.documents DROP CONSTRAINT IF EXISTS documents_regulation_version_check")
+            cursor.execute("ALTER TABLE public.documents ADD CONSTRAINT documents_regulation_version_check CHECK (regulation_version IN ('2019', '2023', 'official'))")
             cursor.execute("SELECT extname FROM pg_extension WHERE extname = 'vector'")
             if cursor.fetchone() is None:
                 raise SystemExit("pgvector is not enabled. Run backend/sql/schema.sql in Neon SQL Editor first.")
