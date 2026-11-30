@@ -35,25 +35,45 @@ BATCH_SIZE = 16
 
 
 def split_text(text: str):
-    text = " ".join(text.split())
-    if not text:
+    """Create page-local chunks while preserving line and table structure."""
+    import re
+    normalized_lines = []
+    for raw_line in text.replace("\\r", "\\n").splitlines():
+        line = re.sub(r"[ \\t]+", " ", raw_line).strip()
+        if line:
+            normalized_lines.append(line)
+        elif normalized_lines and normalized_lines[-1] != "":
+            normalized_lines.append("")
+    while normalized_lines and normalized_lines[-1] == "":
+        normalized_lines.pop()
+    if not normalized_lines:
         return []
-    chunks = []
-    start = 0
-    while start < len(text):
-        end = min(start + CHUNK_SIZE, len(text))
-        if end < len(text):
-            boundary = text.rfind(" ", start + CHUNK_SIZE // 2, end)
-            if boundary > start:
-                end = boundary
-        chunk = text[start:end].strip()
-        if chunk:
-            chunks.append(chunk)
-        if end >= len(text):
-            break
-        start = max(end - CHUNK_OVERLAP, start + 1)
-    return chunks
 
+    chunks = []
+    current_lines = []
+    current_length = 0
+    for line in normalized_lines:
+        line_length = len(line) + 1
+        if current_lines and current_length + line_length > CHUNK_SIZE:
+            chunk = "\\n".join(current_lines).strip()
+            if chunk:
+                chunks.append(chunk)
+            # Keep a short overlap, but never flatten line boundaries.
+            overlap_lines = []
+            overlap_length = 0
+            for previous in reversed(current_lines):
+                if overlap_length + len(previous) + 1 > CHUNK_OVERLAP:
+                    break
+                overlap_lines.insert(0, previous)
+                overlap_length += len(previous) + 1
+            current_lines = overlap_lines
+            current_length = overlap_length
+        current_lines.append(line)
+        current_length += line_length
+    final_chunk = "\\n".join(current_lines).strip()
+    if final_chunk:
+        chunks.append(final_chunk)
+    return chunks
 
 def vector_literal(values):
     return "[" + ",".join(str(float(value)) for value in values) + "]"
@@ -110,7 +130,7 @@ def main():
             pdf = fitz.open(pdf_path)
             records = []
             for page_index, page in enumerate(pdf):
-                page_text = page.get_text("text")
+                page_text = page.get_text("text", sort=True)
                 for chunk_index, chunk in enumerate(split_text(page_text)):
                     stable_id = hashlib.sha256(
                         f"{source['version']}|{source['url']}|{page_index + 1}|{chunk_index}|{chunk}".encode("utf-8")
