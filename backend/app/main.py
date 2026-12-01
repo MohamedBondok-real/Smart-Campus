@@ -126,7 +126,8 @@ def is_official_question(question: str) -> bool:
         "التحويل", "الانتقال", "النجاح", "الرسوب", "التخرج", "المصروفات",
         "المصاريف", "الرسوم", "الغياب", "الحضور", "الامتحان", "امتحان",
         "التنسيق", "القيد", "الفرقة", "المستوى", "ساعات معتمدة",
-        "مواعيد", "قرار الكلية", "إدارة الكلية",
+        "مواعيد", "قرار الكلية", "إدارة الكلية", "تقدير", "التقديرات", "gpa", "cgpa",
+        "grade", "grades", "letter grade", "التقدير العام", "نقاط", "معدل تراكمي",
     )
     return any(term in text for term in keywords)
 
@@ -223,7 +224,20 @@ def ask_assistant(payload: AskRequest):
             sources=[],
         )
     try:
-        official_question = is_official_question(payload.question)
+        follow_up_markers = ("الفرق بينهم", "الفرق بينهما", "وضح أكتر", "اشرح أكتر", "طب", "طيب", "وكمان", "وده", "دي", "هم", "منهم")
+        previous_user_questions = [turn.content for turn in payload.conversation_history[-10:] if turn.role == "user"]
+        has_official_context = any(is_official_question(item) for item in previous_user_questions)
+        is_contextual_follow_up = has_official_context and any(
+            marker in payload.question.lower() for marker in follow_up_markers
+        )
+        official_question = is_official_question(payload.question) or is_contextual_follow_up
+        retrieval_question = payload.question
+        if official_question and previous_user_questions:
+            retrieval_question = " ".join(previous_user_questions[-2:] + [payload.question])
+        grade_terms = ("تقدير", "التقديرات", "gpa", "cgpa", "letter grade", "التقدير العام", "معدل تراكمي", "نقاط")
+        is_grade_question = any(term in retrieval_question.lower() for term in grade_terms)
+        if is_grade_question:
+            retrieval_question += " GPA CGPA grade grades letter grades grade points grading scale cumulative grade point average تقدير المقرر التقدير العام نقاط المعدل التراكمي"
         passages = []
         if official_question:
             if not get_database_url():
@@ -233,7 +247,7 @@ def ask_assistant(payload: AskRequest):
                     sources=[],
                 )
             logger.info("Administrative question detected; running RAG; regulation_version=%s", payload.regulation_version)
-            passages = retrieve_context(client, payload.question, payload.regulation_version)
+            passages = retrieve_context(client, retrieval_question, payload.regulation_version)
             logger.info("RAG retrieval completed; passage_count=%s; top_scores=%s", len(passages), [round(item.get("retrieval_score", 0.0), 3) for item in passages[:5]])
         else:
             logger.info("General/educational question detected; skipping RAG for lower latency")
@@ -241,7 +255,7 @@ def ask_assistant(payload: AskRequest):
             f"[المصدر {i + 1}] {item['source_title']}، صفحة {item['page']}\n{item['content']}"
             for i, item in enumerate(passages)
         )
-        history_text = "\\n".join(f"{turn.role}: {turn.content}" for turn in payload.conversation_history[-10:])
+        history_text = "\n".join(f"{turn.role}: {turn.content}" for turn in payload.conversation_history[-10:])
         prompt = f"""
 أنت مساعد ذكي متعدد الاستخدامات لطلاب كلية الحاسبات والمعلومات بجامعة طنطا.
 أجب بالعربية الواضحة وبأسلوب ودود، وافهم السؤال باللهجة المصرية أو العربية الفصحى.
@@ -255,11 +269,13 @@ def ask_assistant(payload: AskRequest):
 قواعد التعامل مع الأسئلة:
 1. تصنيف السؤال الحالي: {"إداري/جامعي يحتاج مصادر" if official_question else "عام/تعليمي لا يحتاج بحث قاعدة البيانات"}.
 2. في السؤال الإداري/الجامعي: اعتمد حصريًا على المقاطع المسترجعة من اللائحة المختارة والمصادر الرسمية. إذا لم تدعم المقاطع الإجابة بوضوح، قل إن المعلومة غير متاحة ولا تخمّن. لا تفترض سنة الطالب أو نوعه أو حالته.
-3. في السؤال التعليمي أو التقني أو العام: أجب مباشرة من معرفتك العامة بإجابة مفيدة وواضحة، ولا تقل إن المعلومة غير متاحة لمجرد عدم وجود مقاطع من قاعدة البيانات.
-4. لا تدّعِ أن الإجابة العامة قرار رسمي من الكلية.
-5. لا تخلط بين لائحة 2019 ولائحة 2023، ولا تخترع مواد أو أرقام صفحات أو إجراءات.
-5. ميّز بين معلومة مستندة إلى اللائحة ومعلومة عامة.
-6. أعد JSON فقط بالشكل: {{"answer":"الإجابة","supported":true أو false}}.
+3. إذا كان السؤال عن التقديرات أو GPA أو CGPA أو درجات الحروف: ابحث داخل المقاطع عن جداول التقديرات، نقاط كل تقدير، حدود المعدل، وطريقة حساب المعدل التراكمي. استخرج الأرقام والحدود كما وردت حرفيًا في المقاطع فقط، واذكر رقم المادة والصفحة إذا كانا ظاهرين. لا تستنتج جدولًا من لائحة أخرى. إذا لم تظهر حدود الجدول في الأدلة، وضّح الجزء الناقص بدل إعطاء جدول من الذاكرة.
+4. إذا كان السؤال متابعة قصيرة مثل "إيه الفرق بينهم؟"، اربطه بالسؤال الإداري السابق واستخدم أدلته المسترجعة، ولا تحوّله إلى سؤال عام.
+5. في السؤال التعليمي أو التقني أو العام: أجب مباشرة من معرفتك العامة بإجابة مفيدة وواضحة، ولا تقل إن المعلومة غير متاحة لمجرد عدم وجود مقاطع من قاعدة البيانات.
+6. لا تدّعِ أن الإجابة العامة قرار رسمي من الكلية.
+7. لا تخلط بين لائحة 2019 ولائحة 2023، ولا تخترع مواد أو أرقام صفحات أو إجراءات.
+8. ميّز بين معلومة مستندة إلى اللائحة ومعلومة عامة.
+9. أعد JSON فقط بالشكل: {{"answer":"الإجابة","supported":true أو false}}.
 اجعل supported=true فقط عندما تكون الإجابة الخاصة بالكلية مدعومة مباشرة بالمقاطع المسترجعة.
 """
         logger.info("Calling Gemini generation model=%s", GENERATION_MODEL)
