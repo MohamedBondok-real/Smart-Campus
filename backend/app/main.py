@@ -4,9 +4,10 @@ import os
 from typing import Literal
 
 import psycopg
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
+from uuid import UUID, uuid4
 from psycopg.rows import dict_row
 
 try:
@@ -23,6 +24,14 @@ except ImportError:
     genai = None
     genai_errors = None
     genai_types = None
+
+try:
+    import firebase_admin
+    from firebase_admin import auth as firebase_auth, credentials
+except ImportError:
+    firebase_admin = None
+    firebase_auth = None
+    credentials = None
 
 RegulationVersion = Literal["2019", "2023", "official"]
 EMBEDDING_MODEL = os.getenv("GEMINI_EMBEDDING_MODEL", "gemini-embedding-001")
@@ -57,6 +66,7 @@ class ChatTurn(BaseModel):
 
 
 class AskRequest(BaseModel):
+    conversation_id: UUID | None = None
     question: str = Field(min_length=3, max_length=2000)
     regulation_version: RegulationVersion
     conversation_history: list[ChatTurn] = Field(default_factory=list, max_length=12)
@@ -179,6 +189,83 @@ def retrieve_context(client, question: str, version: str) -> list[dict]:
             cursor.execute(sql, (embedding, question, version, version, SIMILARITY_THRESHOLD, max(1, min(RETRIEVAL_COUNT, 12))))
             return cursor.fetchall()
 
+
+def get_current_user(authorization: str | None = Header(default=None)) -> dict:
+    if not authorization or not authorization.lower().startswith("bearer "):
+        raise HTTPException(status_code=401, detail="سجّل الدخول للمتابعة.")
+    if firebase_admin is None:
+        raise HTTPException(status_code=503, detail="Firebase Admin SDK غير مثبت على الخادم.")
+    service_account_json = os.getenv("FIREBASE_SERVICE_ACCOUNT_JSON")
+    try:
+        if not firebase_admin._apps:
+            credential = credentials.Certificate(json.loads(service_account_json)) if service_account_json else credentials.ApplicationDefault()
+            firebase_admin.initialize_app(credential)
+        decoded = firebase_auth.verify_id_token(authorization.split(" ", 1)[1])
+        user = {"uid": decoded["uid"], "email": decoded.get("email") or "",
+                "name": decoded.get("name") or "", "picture": decoded.get("picture") or ""}
+        if not user["email"]:
+            raise HTTPException(status_code=403, detail="حساب Google لا يحتوي على بريد إلكتروني.")
+        with get_db_connection() as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """INSERT INTO public.users (firebase_uid, email, display_name, photo_url)
+                       VALUES (%s, %s, %s, %s)
+                       ON CONFLICT (firebase_uid) DO UPDATE SET email = EXCLUDED.email,
+                         display_name = EXCLUDED.display_name, photo_url = EXCLUDED.photo_url,
+                         updated_at = now()""",
+                    (user["uid"], user["email"], user["name"], user["picture"]),
+                )
+        return user
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("Firebase token verification failed")
+        raise HTTPException(status_code=401, detail="تعذر التحقق من تسجيل الدخول. سجّل الدخول مرة أخرى.")
+
+
+class CreateConversationRequest(BaseModel):
+    title: str = Field(default="محادثة جديدة", min_length=1, max_length=120)
+    regulation_version: RegulationVersion = "2023"
+
+
+@app.get("/api/conversations")
+def list_conversations(user: dict = Depends(get_current_user)):
+    with get_db_connection() as connection:
+        with connection.cursor() as cursor:
+            cursor.execute("""SELECT id, title, regulation_version, created_at, updated_at
+                              FROM public.conversations WHERE firebase_uid = %s
+                              ORDER BY updated_at DESC LIMIT 100""", (user["uid"],))
+            return {"conversations": cursor.fetchall()}
+
+
+@app.post("/api/conversations")
+def create_conversation(payload: CreateConversationRequest, user: dict = Depends(get_current_user)):
+    conversation_id = uuid4()
+    with get_db_connection() as connection:
+        with connection.cursor() as cursor:
+            cursor.execute("""INSERT INTO public.conversations (id, firebase_uid, title, regulation_version)
+                              VALUES (%s, %s, %s, %s)
+                              RETURNING id, title, regulation_version, created_at, updated_at""",
+                           (conversation_id, user["uid"], payload.title, payload.regulation_version))
+            return cursor.fetchone()
+
+
+@app.get("/api/conversations/{conversation_id}")
+def get_conversation(conversation_id: UUID, user: dict = Depends(get_current_user)):
+    with get_db_connection() as connection:
+        with connection.cursor() as cursor:
+            cursor.execute("""SELECT id, title, regulation_version FROM public.conversations
+                              WHERE id = %s AND firebase_uid = %s""", (conversation_id, user["uid"]))
+            conversation = cursor.fetchone()
+            if not conversation:
+                raise HTTPException(status_code=404, detail="المحادثة غير موجودة.")
+            cursor.execute("""SELECT role, content, created_at FROM public.conversation_messages
+                              WHERE conversation_id = %s AND firebase_uid = %s ORDER BY id ASC""",
+                           (conversation_id, user["uid"]))
+            conversation["messages"] = cursor.fetchall()
+            return conversation
+
+
 class FeedbackRequest(BaseModel):
     rating: Literal["helpful", "not_helpful"]
 
@@ -215,7 +302,30 @@ def health():
 
 
 @app.post("/api/assistant/ask", response_model=AskResponse)
-def ask_assistant(payload: AskRequest):
+def ask_assistant(payload: AskRequest, user: dict = Depends(get_current_user)):
+    conversation_id = payload.conversation_id
+    if conversation_id is None:
+        conversation_id = uuid4()
+        with get_db_connection() as connection:
+            with connection.cursor() as cursor:
+                cursor.execute("""INSERT INTO public.conversations (id, firebase_uid, title, regulation_version)
+                                  VALUES (%s, %s, %s, %s)""",
+                               (conversation_id, user["uid"], payload.question[:80], payload.regulation_version))
+    else:
+        with get_db_connection() as connection:
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT id FROM public.conversations WHERE id = %s AND firebase_uid = %s",
+                               (conversation_id, user["uid"]))
+                if not cursor.fetchone():
+                    raise HTTPException(status_code=404, detail="المحادثة غير موجودة.")
+    with get_db_connection() as connection:
+        with connection.cursor() as cursor:
+            cursor.execute("""INSERT INTO public.conversation_messages (conversation_id, firebase_uid, role, content)
+                              VALUES (%s, %s, 'user', %s)""", (conversation_id, user["uid"], payload.question))
+            cursor.execute("""UPDATE public.conversations SET updated_at = now(),
+                              title = CASE WHEN title = 'محادثة جديدة' THEN %s ELSE title END
+                              WHERE id = %s AND firebase_uid = %s""",
+                           (payload.question[:80], conversation_id, user["uid"]))
     client = get_gemini_client()
     if client is None:
         return AskResponse(
@@ -319,11 +429,15 @@ def ask_assistant(payload: AskRequest):
             for item in passages:
                 key = (item["source_title"], item["page"], item["regulation_version"], item.get("source_url"))
                 sources_by_key[key] = Source(title=item["source_title"], page=item["page"], regulation_version=item["regulation_version"], url=item.get("source_url"))
-        return AskResponse(
-            answer=str(result.get("answer") or "لم أتمكن من صياغة إجابة مناسبة."),
-            verified=supported,
-            sources=list(sources_by_key.values()),
-        )
+        final_answer = str(result.get("answer") or "لم أتمكن من صياغة إجابة مناسبة.")
+        with get_db_connection() as connection:
+            with connection.cursor() as cursor:
+                cursor.execute("""INSERT INTO public.conversation_messages (conversation_id, firebase_uid, role, content)
+                                  VALUES (%s, %s, 'assistant', %s)""",
+                               (conversation_id, user["uid"], final_answer))
+                cursor.execute("UPDATE public.conversations SET updated_at = now() WHERE id = %s AND firebase_uid = %s",
+                               (conversation_id, user["uid"]))
+        return AskResponse(answer=final_answer, verified=supported, sources=list(sources_by_key.values()))
     except (psycopg.Error, ValueError, KeyError, TypeError):
         logger.exception("Database, retrieval, or response parsing failed")
         return AskResponse(
