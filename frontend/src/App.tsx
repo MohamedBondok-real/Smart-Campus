@@ -27,8 +27,29 @@ function CampusApp({ user }: { user: User }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [history, setHistory] = useState<Turn[]>([]);
+  const [conversationId, setConversationId] = useState<string | null>(null);
   const [showHistory, setShowHistory] = useState(false);
   const [feedback, setFeedback] = useState("");
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      const token = await user.getIdToken();
+      const response = await fetch(API + "/api/conversations", { headers: { Authorization: "Bearer " + token } });
+      if (!response.ok) throw new Error("تعذر تحميل سجل المحادثات.");
+      const data = await response.json();
+      if (!active) return;
+      if (data.conversations?.length) {
+        const latest = data.conversations[0];
+        const detail = await fetch(API + "/api/conversations/" + latest.id, { headers: { Authorization: "Bearer " + token } });
+        const saved = await detail.json();
+        if (active) { setConversationId(latest.id); setVersion(saved.regulation_version || "2023"); setHistory((saved.messages || []).map((m: Turn) => ({ role: m.role, content: m.content }))); }
+      } else {
+        const created = await fetch(API + "/api/conversations", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + token }, body: JSON.stringify({ title: "محادثة جديدة", regulation_version: "2023" }) });
+        const item = await created.json(); if (active) setConversationId(item.id);
+      }
+    })().catch(e => { if (active) setError(e instanceof Error ? e.message : "تعذر تحميل المحادثات."); });
+    return () => { active = false; };
+  }, [user]);
 
   async function ask(value = question) {
     if (!value.trim()) return;
@@ -36,7 +57,7 @@ function CampusApp({ user }: { user: User }) {
     const controller = new AbortController();
     const timeoutId = window.setTimeout(() => controller.abort(), 45000);
     try {
-      const response = await fetch(`${API}/api/assistant/ask`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question: value, regulation_version: version, conversation_history: history.slice(-10) }), signal: controller.signal });
+      const response = await fetch(`${API}/api/assistant/ask`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ conversation_id: conversationId, question: value, regulation_version: version, conversation_history: history.slice(-10) }), headers: { Authorization: "Bearer " + await user.getIdToken() }, signal: controller.signal });
       if (!response.ok) throw new Error("حصلت مشكلة في الاتصال بالمساعد. جرّب تاني بعد شوية.");
       const data: Reply = await response.json();
       setReply(data);
@@ -57,7 +78,14 @@ function CampusApp({ user }: { user: User }) {
     }
   }
 
-  function newConversation() { setHistory([]); setReply(null); setQuestion(""); setError(""); setFeedback(""); setShowHistory(false); }
+  async function newConversation() {
+    try {
+      const token = await user.getIdToken();
+      const response = await fetch(API + "/api/conversations", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + token }, body: JSON.stringify({ title: "محادثة جديدة", regulation_version: version }) });
+      if (!response.ok) throw new Error("تعذر إنشاء محادثة جديدة.");
+      const item = await response.json(); setConversationId(item.id); setHistory([]); setReply(null); setQuestion(""); setError(""); setFeedback(""); setShowHistory(false);
+    } catch (e) { setError(e instanceof Error ? e.message : "تعذر إنشاء محادثة جديدة."); }
+  }
 
   async function rateAnswer(rating: "helpful" | "not_helpful") {
     try { await fetch(`${API}/api/assistant/feedback`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ rating }) }); setFeedback(rating === "helpful" ? "شكرًا، سعيد إن الإجابة فادتك." : "شكرًا لتنبيهنا، هنراجع جودة الإجابة."); } catch { setFeedback("تعذر إرسال التقييم حاليًا."); }
@@ -68,7 +96,7 @@ function CampusApp({ user }: { user: User }) {
     <header className="navbar">
       <a className="brand" href="#"><span className="brand-mark college-seal"><img src="https://view.tanta.edu.eg/univ/19a4b299-9810-42fe-9aea-78afeed897aad9272ba.png" alt="شعار كلية الحاسبات والمعلومات جامعة طنطا"/></span><span className="brand-copy"><strong>Smart Campus</strong><small>كلية الحاسبات والمعلومات · جامعة طنطا</small></span></a>
       <div className="nav-meta"><span className="live-dot"/><span>مساعدك الأكاديمي الذكي</span><i/><span className="faculty-name">كلية الحاسبات والمعلومات · جامعة طنطا</span></div>
-      <a className="nav-link" href="https://ci.tanta.edu.eg/" target="_blank" rel="noreferrer">موقع الكلية <ArrowUpLeft size={15}/></a>
+      <div className="account-actions"><span className="account-email">{user.displayName || user.email}</span><button className="signout-button" onClick={() => signOut(auth)}>خروج</button><a className="nav-link" href="https://ci.tanta.edu.eg/" target="_blank" rel="noreferrer">موقع الكلية <ArrowUpLeft size={15}/></a></div>
     </header>
 
     <main className="main-content">
