@@ -15,8 +15,40 @@ export default function App() {
   const [loginError, setLoginError] = useState("");
   useEffect(() => onAuthStateChanged(auth, current => { setUser(current); setReady(true); }), []);
   async function login() { try { setLoginError(""); await signInWithPopup(auth, googleProvider); } catch (e) { setLoginError(e instanceof Error ? e.message : "تعذر تسجيل الدخول."); } }
-  if (!ready) return <div className="auth-screen" dir="rtl"><div className="auth-card">بنجهز حسابك...</div></div>;
-  if (!user) return <div className="auth-screen" dir="rtl"><div className="auth-card"><div className="auth-logo">SC</div><h1>أهلًا بيك في Smart Campus</h1><p>سجّل دخولك بحساب Google عشان تحفظ محادثاتك وترجع لها في أي وقت.</p><button className="google-login" onClick={login}>G&nbsp; تسجيل الدخول باستخدام Google</button>{loginError && <small className="auth-error">{loginError}</small>}<small className="auth-privacy">محادثاتك خاصة بحسابك.</small></div></div>;
+  if (!ready) return <div className="auth-screen" dir="rtl"><div className="auth-card auth-loading"><div className="auth-logo">SC</div><span className="auth-loading-ring"/><p>بنجهز حسابك...</p></div></div>;
+  if (!user) return <main className="auth-screen" dir="rtl">
+    <div className="auth-orb auth-orb-one"/><div className="auth-orb auth-orb-two"/>
+    <div className="auth-shell">
+      <section className="auth-showcase">
+        <a className="auth-brand" href="#"><span className="auth-brand-mark">SC</span><span><b>Smart Campus</b><small>كلية الحاسبات والمعلومات · جامعة طنطا</small></span></a>
+        <div className="auth-showcase-copy">
+          <span className="auth-kicker"><Sparkles size={14}/> بوابتك لحياة جامعية أسهل</span>
+          <h1>جامعتك أقرب،<br/><em>ومعلومتك أوضح.</em></h1>
+          <p>مساعدك الأكاديمي الذكي، موجود عشان يسهّل عليك فهم اللوائح والإجراءات، ويساعدك في رحلتك الدراسية.</p>
+          <div className="auth-feature-list">
+            <div><span><ShieldCheck size={17}/></span><p><b>محادثاتك محفوظة بأمان</b><small>ارجع لأسئلتك وإجاباتك في أي وقت.</small></p></div>
+            <div><span><BookOpen size={17}/></span><p><b>معلومات أكاديمية أوضح</b><small>اسأل عن اللوائح والدراسة والتقنية.</small></p></div>
+            <div><span><Zap size={17}/></span><p><b>ابدأ في ثوانٍ</b><small>دخول سريع باستخدام حساب Google.</small></p></div>
+          </div>
+        </div>
+        <div className="auth-showcase-foot"><span className="auth-foot-dot"/> مساعدك الجامعي في مكان واحد <span>SMART STUDENT JOURNEY</span></div>
+      </section>
+      <section className="auth-form-side">
+        <div className="auth-form-card">
+          <div className="auth-form-symbol"><GraduationCap size={27}/></div>
+          <span className="auth-form-eyebrow">أهلًا بيك من جديد</span>
+          <h2>ابدأ رحلتك</h2>
+          <p className="auth-form-description">سجّل دخولك عشان تقدر تستخدم المساعد وتحفظ محادثاتك على حسابك.</p>
+          <button className="google-login" onClick={login}><span className="google-g">G</span><span>المتابعة باستخدام Google</span><ArrowLeft size={17}/></button>
+          {loginError && <div className="auth-error"><CircleHelp size={15}/>{loginError}</div>}
+          <div className="auth-secure-note"><ShieldCheck size={15}/><span>تسجيل دخول آمن · محادثات خاصة بحسابك</span></div>
+          <div className="auth-form-divider"><span>SMART CAMPUS</span></div>
+          <small className="auth-form-caption">كلية الحاسبات والمعلومات · جامعة طنطا</small>
+        </div>
+        <div className="auth-help">بالمتابعة، هتقدر ترجع لمحادثاتك من أي وقت ومن نفس الحساب.</div>
+      </section>
+    </div>
+  </main>;
   return <CampusApp user={user} />;
 }
 
