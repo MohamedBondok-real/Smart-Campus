@@ -47,3 +47,13 @@
 .history-empty{color:#a8bdc5;font-size:12px;padding:14px 4px}
 .current-exchange{display:block}
 @media(max-width:650px){.history-panel{padding:14px 12px;margin:12px 0 22px}.history-panel-heading h3{font-size:14px}.history-panel .conversation-history{max-height:340px}}
+
+/* Firebase authentication screen and account controls */
+.auth-screen{min-height:100vh;display:grid;place-items:center;padding:24px;background:radial-gradient(ellipse at 75% 10%,#0b637080 0,transparent 35%),#071b2a}
+.auth-card{width:min(100%,440px);padding:38px 32px;text-align:center;background:linear-gradient(145deg,#0b2c3d,#092333);border:1px solid #d6a83d55;border-radius:22px;box-shadow:0 25px 80px #0006;animation:riseIn .5s both}
+.auth-logo{width:58px;height:58px;display:grid;place-items:center;margin:0 auto 18px;border-radius:18px;background:linear-gradient(140deg,#087f8c,#d6a83d);font-size:21px;font-weight:900;color:#071b2a}
+.auth-card h1{font-size:23px;margin:12px 0}.auth-card p{font-size:12px;line-height:2;color:#a8bec8;margin:0 0 22px}
+.google-login{width:100%;display:flex;align-items:center;justify-content:center;gap:12px;padding:13px;border:1px solid #ffffff25;border-radius:11px;background:#f7f8fa;color:#20242b;font-size:12px;font-weight:800}
+.google-login span{font-family:Arial,sans-serif;font-size:18px;color:#4285f4}.auth-error{display:block;margin-top:13px;color:#ff9fa8;font-size:10px}.auth-privacy{display:block;margin-top:18px;color:#7f9ca8;font-size:9px}
+.account-actions{display:flex;align-items:center;gap:10px}.account-email{max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#9eb5bf;font-size:10px}.signout-button{border:1px solid #ffffff20;border-radius:9px;background:#ffffff08;color:#e5c16b;padding:8px 12px;font-size:10px}
+@media(max-width:650px){.auth-card{padding:30px 22px}.auth-card h1{font-size:20px}.account-email{display:none}.account-actions{gap:6px}.signout-button{padding:7px 9px}.nav-link{font-size:9px}}
