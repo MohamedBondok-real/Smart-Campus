@@ -1,4 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { onAuthStateChanged, signInWithPopup, signOut, type User } from "firebase/auth";
+import { auth, googleProvider } from "./firebase";
 import { ArrowLeft, ArrowUpLeft, BookOpen, CalendarDays, Check, CheckCircle2, ChevronDown, CircleHelp, Clock3, FileText, GraduationCap, Layers3, MessageCircle, ShieldCheck, Sparkles, Zap } from "lucide-react";
 
 const API = import.meta.env.VITE_API_URL ?? (import.meta.env.DEV ? "http://localhost:8000" : "");
@@ -8,6 +10,17 @@ type Turn = { role: "user" | "assistant"; content: string };
 const suggestions = ["إيه شروط تسجيل المواد؟", "إزاي أنظم جدولي الدراسي؟", "إيه إجراءات الاعتذار عن امتحان؟"];
 
 export default function App() {
+  const [user, setUser] = useState<User | null>(null);
+  const [ready, setReady] = useState(false);
+  const [loginError, setLoginError] = useState("");
+  useEffect(() => onAuthStateChanged(auth, current => { setUser(current); setReady(true); }), []);
+  async function login() { try { setLoginError(""); await signInWithPopup(auth, googleProvider); } catch (e) { setLoginError(e instanceof Error ? e.message : "تعذر تسجيل الدخول."); } }
+  if (!ready) return <div className="auth-screen" dir="rtl"><div className="auth-card">بنجهز حسابك...</div></div>;
+  if (!user) return <div className="auth-screen" dir="rtl"><div className="auth-card"><div className="auth-logo">SC</div><h1>أهلًا بيك في Smart Campus</h1><p>سجّل دخولك بحساب Google عشان تحفظ محادثاتك وترجع لها في أي وقت.</p><button className="google-login" onClick={login}>G&nbsp; تسجيل الدخول باستخدام Google</button>{loginError && <small className="auth-error">{loginError}</small>}<small className="auth-privacy">محادثاتك خاصة بحسابك.</small></div></div>;
+  return <CampusApp user={user} />;
+}
+
+function CampusApp({ user }: { user: User }) {
   const [version, setVersion] = useState("2023");
   const [question, setQuestion] = useState("");
   const [reply, setReply] = useState<Reply | null>(null);
