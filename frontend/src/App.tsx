@@ -57,7 +57,7 @@ function CampusApp({ user }: { user: User }) {
     const controller = new AbortController();
     const timeoutId = window.setTimeout(() => controller.abort(), 45000);
     try {
-      const response = await fetch(`${API}/api/assistant/ask`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ conversation_id: conversationId, question: value, regulation_version: version, conversation_history: history.slice(-10) }), headers: { Authorization: "Bearer " + await user.getIdToken() }, signal: controller.signal });
+      const response = await fetch(`${API}/api/assistant/ask`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + await user.getIdToken() }, body: JSON.stringify({ conversation_id: conversationId, question: value, regulation_version: version, conversation_history: history.slice(-10) }), signal: controller.signal });
       if (!response.ok) throw new Error("حصلت مشكلة في الاتصال بالمساعد. جرّب تاني بعد شوية.");
       const data: Reply = await response.json();
       setReply(data);
